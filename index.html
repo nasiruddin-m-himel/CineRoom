@@ -1,0 +1,2065 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>CineRoom — Watch Together</title>
+<style>
+  :root {
+    --bg: #0a0c13;
+    --panel: #131724;
+    --panel-2: #1a2033;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #ff5e7e;
+    --accent-2: #8b5cf6;
+    --green: #2ed573;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --glow: rgba(255, 94, 126, 0.25);
+    --sub-size: 22px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Custom subtle scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    height: 100vh;
+  }
+
+  /* Top Bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: rgba(19, 23, 36, 0.9);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    z-index: 20;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    box-shadow: 0 4px 16px rgba(255, 94, 126, 0.35);
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .pill .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .pill.online { color: var(--green); border-color: rgba(46, 213, 115, 0.3); }
+  .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pill.waiting { color: var(--amber); border-color: rgba(245, 158, 11, 0.3); }
+  .pill.waiting .dot { background: var(--amber); }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    user-select: none;
+  }
+  .btn:hover { background: #242c45; border-color: rgba(255,255,255,0.16); }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #ff3d68);
+    border: none;
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(255, 94, 126, 0.3);
+  }
+  .btn-primary:hover { background: linear-gradient(135deg, #ff708d, #ff4b73); }
+  .btn-violet {
+    background: linear-gradient(135deg, var(--accent-2), #6d28d9);
+    border: none;
+    color: #fff;
+  }
+  .btn-violet:hover { filter: brightness(1.08); }
+  .btn-green {
+    background: rgba(46, 213, 115, 0.16);
+    border-color: rgba(46, 213, 115, 0.4);
+    color: var(--green);
+  }
+  .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 7px; }
+  .btn-icon { padding: 6px 9px; font-size: 14px; }
+
+  /* Main Layout */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .workspace.theater {
+    grid-template-columns: 1fr 0px;
+  }
+  .workspace.theater .sidebar {
+    display: none;
+  }
+
+  /* Stage (Left) */
+  .stage-col {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 14px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+
+  .player-shell {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 68vh;
+    background: #000;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    box-shadow: 0 0 60px var(--glow);
+    transition: box-shadow 0.8s ease;
+    flex-shrink: 0;
+  }
+  .player-shell.no-glow { box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
+
+  video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+    object-fit: contain;
+  }
+  video::cue {
+    font-size: var(--sub-size);
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+  }
+
+  /* Drop overlay when no movie loaded */
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(26, 32, 51, 0.92), rgba(10, 12, 19, 0.97));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    gap: 12px;
+    z-index: 5;
+  }
+  .drop-overlay.hidden { display: none; }
+  .drop-overlay.dragover {
+    outline: 3px dashed var(--accent);
+    outline-offset: -12px;
+    background: rgba(255, 94, 126, 0.12);
+  }
+  .drop-icon { font-size: 42px; }
+  .drop-overlay h2 { font-size: 19px; font-weight: 700; }
+  .drop-overlay p { font-size: 13px; color: var(--muted); max-width: 400px; line-height: 1.45; }
+
+  /* Floating Emoji Reactions Layer */
+  .reaction-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 8;
+  }
+  .float-emoji {
+    position: absolute;
+    bottom: 18px;
+    font-size: 34px;
+    filter: drop-shadow(0 4px 10px rgba(0,0,0,0.65));
+    animation: floatUp 2.6s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+    will-change: transform, opacity;
+  }
+  .float-emoji span {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    color: #fff;
+    text-shadow: 0 1px 4px #000;
+    margin-top: -4px;
+  }
+  @keyframes floatUp {
+    0%   { transform: translateY(0) scale(0.6); opacity: 0; }
+    15%  { transform: translateY(-35px) scale(1.15); opacity: 1; }
+    75%  { opacity: 1; }
+    100% { transform: translateY(-260px) scale(0.95); opacity: 0; }
+  }
+
+  /* 3-2-1 Countdown Overlay */
+  .countdown-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10, 12, 19, 0.72);
+    backdrop-filter: blur(6px);
+    z-index: 12;
+  }
+  .countdown-overlay.active { display: flex; }
+  .countdown-num {
+    font-size: 92px;
+    font-weight: 900;
+    background: linear-gradient(135deg, #fff, var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: popIn 0.85s ease infinite;
+  }
+  .countdown-sub {
+    font-size: 14px;
+    color: var(--text);
+    margin-top: 4px;
+    font-weight: 600;
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.5); opacity: 0.2; }
+    40% { transform: scale(1.1); opacity: 1; }
+    100% { transform: scale(1); opacity: 0.9; }
+  }
+
+  /* Toast Banner inside player */
+  .player-toast {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    background: rgba(15, 19, 32, 0.86);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: #fff;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 10;
+    white-space: nowrap;
+  }
+  .player-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Controls Strip under video */
+  .control-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .react-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 8px 12px;
+    justify-content: space-between;
+  }
+  .react-buttons { display: flex; gap: 4px; flex-wrap: wrap; }
+  .react-btn {
+    background: var(--panel-2);
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 5px 9px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: transform 0.12s, background 0.15s;
+  }
+  .react-btn:hover { background: #262f49; transform: translateY(-2px); }
+  .react-btn:active { transform: scale(0.92); }
+
+  .warn-banner {
+    display: none;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .warn-banner.show { display: block; }
+
+  /* Sidebar (Right) */
+  .sidebar {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: rgba(10, 12, 19, 0.35);
+  }
+  .tab-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    padding: 11px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    position: relative;
+  }
+  .tab-btn.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    background: rgba(255, 94, 126, 0.06);
+  }
+  .unread-dot {
+    display: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-left: 5px;
+    vertical-align: middle;
+  }
+  .unread-dot.show { display: inline-block; }
+
+  .tab-pane {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  .tab-pane.active { display: flex; }
+
+  /* Inputs */
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .input, select.input {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  .input:focus { border-color: var(--accent); }
+  .input-row { display: flex; gap: 6px; }
+
+  /* Chat */
+  .chat-log {
+    flex: 1;
+    min-height: 160px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 4px;
+  }
+  .msg {
+    font-size: 13px;
+    line-height: 1.4;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--panel-2);
+    word-break: break-word;
+  }
+  .msg.sys {
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    padding: 2px 4px;
+    text-align: center;
+  }
+  .msg .meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .msg .author { font-weight: 700; }
+  .msg .time { color: var(--muted); font-size: 10px; }
+  .chat-form { display: flex; gap: 6px; }
+
+  /* Members list */
+  .member-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 11px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 14px;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .member-info { flex: 1; min-width: 0; }
+  .member-name {
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .member-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.08);
+    color: var(--muted);
+  }
+  .badge.ready { background: rgba(46, 213, 115, 0.16); color: var(--green); }
+  .badge.host { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+
+  .card-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card-box h3 {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+
+  .offset-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  /* Responsive Mobile / Android Layout */
+  @media (max-width: 860px) {
+    .app { height: auto; min-height: 100vh; }
+    .workspace {
+      grid-template-columns: 1fr;
+      overflow: visible;
+    }
+    .stage-col { padding: 10px; overflow: visible; }
+    .player-shell { max-height: 46vh; border-radius: 12px; }
+    .sidebar {
+      border-left: none;
+      border-top: 1px solid var(--border);
+      min-height: 380px;
+    }
+    .brand small { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">🎬</div>
+      <div>
+        <h1>CineRoom</h1>
+        <small>Encrypted Multi-User Watch Party</small>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="connPill" class="pill"><span class="dot"></span><span id="connText">Offline</span></span>
+      <span id="syncPill" class="pill">Sync: Waiting</span>
+      <button id="btnTheater" class="btn btn-sm" title="Toggle Theater Mode (T)">🖥️ Theater</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main id="workspace" class="workspace">
+    <!-- Video Stage -->
+    <section class="stage-col">
+      <div id="playerShell" class="player-shell">
+        <video id="video" controls playsinline preload="metadata"></video>
+
+        <div id="dropOverlay" class="drop-overlay">
+          <div class="drop-icon">🍿</div>
+          <h2>Drop your movie here or pick a file</h2>
+          <p>Plays directly from your device (zero upload, zero buffering). Supports <b>.mp4</b>, <b>.mkv</b>, <b>.webm</b>, and external <b>.srt / .vtt</b> subtitles.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
+            <button id="btnPickBig" class="btn btn-primary">📂 Choose Movie File</button>
+            <button id="btnSubBig" class="btn">💬 Add Subtitles (.srt)</button>
+          </div>
+        </div>
+
+        <div id="reactionLayer" class="reaction-layer"></div>
+        <div id="playerToast" class="player-toast"></div>
+
+        <div id="countdownOverlay" class="countdown-overlay">
+          <div id="countdownNum" class="countdown-num">3</div>
+          <div id="countdownSub" class="countdown-sub">Starting together...</div>
+        </div>
+      </div>
+
+      <!-- Warnings (duration mismatch / mkv audio tip) -->
+      <div id="warnBanner" class="warn-banner"></div>
+
+      <!-- Action Controls -->
+      <div class="control-bar">
+        <div class="ctrl-group">
+          <button id="btnPick" class="btn btn-primary btn-sm">📂 Movie</button>
+          <button id="btnSub" class="btn btn-sm">💬 +Sub</button>
+          <button id="btnReady" class="btn btn-sm">✓ Ready</button>
+          <button id="btnCountdown" class="btn btn-violet btn-sm" title="Start synchronized 3-2-1 countdown for everyone">⏱️ 3-2-1 Start</button>
+        </div>
+        <div class="ctrl-group">
+          <button id="btnSyncNow" class="btn btn-sm" title="Jump directly to the group's current time">🔄 Sync Now</button>
+          <button id="btnGlow" class="btn btn-sm" title="Toggle ambient cinema glow">✨ Glow: On</button>
+          <button id="btnSubSize" class="btn btn-sm" title="Cycle subtitle size">Aa: M</button>
+        </div>
+      </div>
+
+      <!-- Reactions Bar -->
+      <div class="react-strip">
+        <div class="react-buttons" id="reactButtons">
+          <button class="react-btn" data-emoji="❤️">❤️</button>
+          <button class="react-btn" data-emoji="😂">😂</button>
+          <button class="react-btn" data-emoji="😮">😮</button>
+          <button class="react-btn" data-emoji="😭">😭</button>
+          <button class="react-btn" data-emoji="🔥">🔥</button>
+          <button class="react-btn" data-emoji="🍿">🍿</button>
+          <button class="react-btn" data-emoji="👏">👏</button>
+          <button class="react-btn" data-emoji="⏸️">⏸️</button>
+        </div>
+        <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
+      </div>
+    </section>
+
+    <!-- Right Sidebar (Room / People / Chat) -->
+    <aside class="sidebar">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="room">🔐 Room</button>
+        <button class="tab-btn" data-tab="people">👥 People (<span id="peopleCount">1</span>)</button>
+        <button class="tab-btn" data-tab="chat">💬 Chat<span id="unreadDot" class="unread-dot"></span></button>
+      </div>
+
+      <!-- Tab: Room & Sync Settings -->
+      <div id="tab-room" class="tab-pane active">
+        <div class="card-box">
+          <h3>Join Private Party</h3>
+          <div class="field">
+            <label>Your Name</label>
+            <input id="inpName" class="input" placeholder="e.g. Alex" maxlength="24" />
+          </div>
+          <div class="field">
+            <label>Secret Room Code</label>
+            <div class="input-row">
+              <input id="inpCode" class="input" type="password" placeholder="shared secret code" />
+              <button id="btnShowCode" class="btn btn-sm" title="Show/Hide">👁️</button>
+              <button id="btnNewCode" class="btn btn-sm" title="Generate New Code">🎲</button>
+              <button id="btnCopyCode" class="btn btn-sm" title="Copy Code">📋</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Relay Server</label>
+            <select id="selBroker" class="input">
+              <option value="auto">Auto (EMQX → HiveMQ)</option>
+              <option value="emqx">EMQX (wss://broker.emqx.io)</option>
+              <option value="hivemq">HiveMQ (wss://broker.hivemq.com)</option>
+            </select>
+          </div>
+          <button id="btnConnect" class="btn btn-primary" style="width:100%; padding:10px;">Connect to Room</button>
+        </div>
+
+        <div class="card-box">
+          <h3>Movie Offset (Optional)</h3>
+          <div class="offset-row">
+            <button class="btn btn-sm" data-offset="-1">-1s</button>
+            <button class="btn btn-sm" data-offset="-0.5">-0.5s</button>
+            <strong id="lblOffset" style="font-size:13px;">0.0s</strong>
+            <button class="btn btn-sm" data-offset="0.5">+0.5s</button>
+            <button class="btn btn-sm" data-offset="1">+1s</button>
+            <button class="btn btn-sm" id="btnResetOffset">Reset</button>
+          </div>
+          <p style="font-size:11.5px; color:var(--muted); line-height:1.35;">
+            Only needed if your copy of the movie has a slightly different intro length than your friends'.
+          </p>
+        </div>
+
+        <div class="card-box" style="font-size:11.5px; color:var(--muted); line-height:1.45;">
+          <h3>Shortcuts &amp; Privacy</h3>
+          <div>🔒 End-to-end encrypted (ChaCha20 + HMAC-SHA256) using your Room Code.</div>
+          <div>⌨️ <b>Space</b> Play/Pause • <b>←/→</b> Seek 5s • <b>F</b> Fullscreen • <b>T</b> Theater</div>
+          <div>🎧 Windows `.mkv` with no audio? Open <b>CineRoom-VLC.exe</b> with the same Room Code!</div>
+        </div>
+      </div>
+
+      <!-- Tab: People -->
+      <div id="tab-people" class="tab-pane">
+        <div id="membersList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+
+      <!-- Tab: Chat -->
+      <div id="tab-chat" class="tab-pane">
+        <div id="chatLog" class="chat-log"></div>
+        <form id="chatForm" class="chat-form">
+          <input id="inpChat" class="input" placeholder="Message the room..." maxlength="400" autocomplete="off" />
+          <button type="submit" class="btn btn-primary btn-sm">Send</button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <input id="fileMovie" type="file" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" hidden />
+  <input id="fileSub" type="file" accept=".srt,.vtt" hidden />
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* =========================================================================
+   * 1. PURE-JS CRYPTO (SHA-256, HMAC-SHA256, PBKDF2, ChaCha20)
+   *    Works everywhere: file://, Android content://, http://, https://
+   *    Bit-for-bit compatible with CineRoom-VLC.exe (Python)
+   * ========================================================================= */
+  const encUtf8 = (s) => new TextEncoder().encode(s);
+  const decUtf8 = (b) => new TextDecoder().decode(b);
+
+  const K256 = new Uint32Array([
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ]);
+
+  function sha256(msg) {
+    const len = msg.length;
+    const bitLenHi = Math.floor((len * 8) / 0x100000000);
+    const bitLenLo = (len * 8) >>> 0;
+    const paddedLen = ((len + 9 + 63) & ~63);
+    const buf = new Uint8Array(paddedLen);
+    buf.set(msg);
+    buf[len] = 0x80;
+    const view = new DataView(buf.buffer);
+    view.setUint32(paddedLen - 8, bitLenHi, false);
+    view.setUint32(paddedLen - 4, bitLenLo, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = ((w[i-15] >>> 7) | (w[i-15] << 25)) ^ ((w[i-15] >>> 18) | (w[i-15] << 14)) ^ (w[i-15] >>> 3);
+        const s1 = ((w[i-2] >>> 17) | (w[i-2] << 15)) ^ ((w[i-2] >>> 19) | (w[i-2] << 13)) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ ((~e) & g);
+        const t1 = (h + S1 + ch + K256[i] + w[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const ov = new DataView(out.buffer);
+    [h0,h1,h2,h3,h4,h5,h6,h7].forEach((val, idx) => ov.setUint32(idx * 4, val, false));
+    return out;
+  }
+
+  function hmacSha256(key, data) {
+    let k = key.length > 64 ? sha256(key) : key;
+    const ipad = new Uint8Array(64 + data.length);
+    const opad = new Uint8Array(64 + 32);
+    for (let i = 0; i < 64; i++) {
+      const kb = i < k.length ? k[i] : 0;
+      ipad[i] = kb ^ 0x36;
+      opad[i] = kb ^ 0x5c;
+    }
+    ipad.set(data, 64);
+    opad.set(sha256(ipad), 64);
+    return sha256(opad);
+  }
+
+  function pbkdf2Sha256(passwordBytes, saltBytes, iterations, dkLen) {
+    const blocks = Math.ceil(dkLen / 32);
+    const out = new Uint8Array(blocks * 32);
+    for (let b = 1; b <= blocks; b++) {
+      const sb = new Uint8Array(saltBytes.length + 4);
+      sb.set(saltBytes);
+      sb[saltBytes.length] = (b >>> 24) & 0xff;
+      sb[saltBytes.length + 1] = (b >>> 16) & 0xff;
+      sb[saltBytes.length + 2] = (b >>> 8) & 0xff;
+      sb[saltBytes.length + 3] = b & 0xff;
+      let u = hmacSha256(passwordBytes, sb);
+      const t = new Uint8Array(u);
+      for (let i = 1; i < iterations; i++) {
+        u = hmacSha256(passwordBytes, u);
+        for (let j = 0; j < 32; j++) t[j] ^= u[j];
+      }
+      out.set(t, (b - 1) * 32);
+    }
+    return out.subarray(0, dkLen);
+  }
+
+  function rotl32(v, n) { return ((v << n) | (v >>> (32 - n))) >>> 0; }
+  function qround(x, a, b, c, d) {
+    x[a] = (x[a] + x[b]) >>> 0; x[d] = rotl32(x[d] ^ x[a], 16);
+    x[c] = (x[c] + x[d]) >>> 0; x[b] = rotl32(x[b] ^ x[c], 12);
+    x[a] = (x[a] + x[b]) >>> 0; x[d] = rotl32(x[d] ^ x[a], 8);
+    x[c] = (x[c] + x[d]) >>> 0; x[b] = rotl32(x[b] ^ x[c], 7);
+  }
+
+  function chacha20Xor(key, nonce, counter, input) {
+    const kv = new DataView(key.buffer, key.byteOffset, 32);
+    const nv = new DataView(nonce.buffer, nonce.byteOffset, 12);
+    const state = new Uint32Array(16);
+    state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
+    for (let i = 0; i < 8; i++) state[4 + i] = kv.getUint32(i * 4, true);
+    state[12] = counter >>> 0;
+    state[13] = nv.getUint32(0, true);
+    state[14] = nv.getUint32(4, true);
+    state[15] = nv.getUint32(8, true);
+
+    const out = new Uint8Array(input.length);
+    const work = new Uint32Array(16);
+    const block = new Uint8Array(64);
+    const bv = new DataView(block.buffer);
+
+    for (let off = 0; off < input.length; off += 64) {
+      work.set(state);
+      for (let r = 0; r < 10; r++) {
+        qround(work, 0, 4, 8, 12); qround(work, 1, 5, 9, 13);
+        qround(work, 2, 6, 10, 14); qround(work, 3, 7, 11, 15);
+        qround(work, 0, 5, 10, 15); qround(work, 1, 6, 11, 12);
+        qround(work, 2, 7, 8, 13); qround(work, 3, 4, 9, 14);
+      }
+      for (let i = 0; i < 16; i++) bv.setUint32(i * 4, (work[i] + state[i]) >>> 0, true);
+      state[12] = (state[12] + 1) >>> 0;
+      const n = Math.min(64, input.length - off);
+      for (let i = 0; i < n; i++) out[off + i] = input[off + i] ^ block[i];
+    }
+    return out;
+  }
+
+  function toHex(bytes) {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function toBase64(bytes) {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function fromBase64(str) {
+    const bin = atob(str);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function randomBytes(n) {
+    const out = new Uint8Array(n);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(out);
+    } else {
+      for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
+    }
+    return out;
+  }
+
+  function deriveRoomSecrets(roomCode) {
+    const norm = roomCode.trim().toLowerCase();
+    const topicId = toHex(sha256(encUtf8("cineroom:v2:topic:" + norm))).slice(0, 32);
+    const master = pbkdf2Sha256(encUtf8(norm), encUtf8("cineroom-v2-salt"), 5000, 64);
+    return {
+      topic: `cineroom/v2/${topicId}/events`,
+      encKey: master.subarray(0, 32),
+      macKey: master.subarray(32, 64),
+    };
+  }
+
+  function encryptObj(secrets, obj) {
+    const plain = encUtf8(JSON.stringify(obj));
+    const nonce = randomBytes(12);
+    const ct = chacha20Xor(secrets.encKey, nonce, 1, plain);
+    const macInput = new Uint8Array(12 + ct.length);
+    macInput.set(nonce, 0);
+    macInput.set(ct, 12);
+    const tag = hmacSha256(secrets.macKey, macInput).subarray(0, 16);
+    const out = new Uint8Array(28 + ct.length);
+    out.set(nonce, 0);
+    out.set(tag, 12);
+    out.set(ct, 28);
+    return toBase64(out);
+  }
+
+  function decryptObj(secrets, b64Text) {
+    try {
+      const raw = fromBase64(b64Text.trim());
+      if (raw.length < 29) return null;
+      const nonce = raw.subarray(0, 12);
+      const tag = raw.subarray(12, 28);
+      const ct = raw.subarray(28);
+      const macInput = new Uint8Array(12 + ct.length);
+      macInput.set(nonce, 0);
+      macInput.set(ct, 12);
+      const expected = hmacSha256(secrets.macKey, macInput).subarray(0, 16);
+      let diff = 0;
+      for (let i = 0; i < 16; i++) diff |= (tag[i] ^ expected[i]);
+      if (diff !== 0) return null;
+      const plain = chacha20Xor(secrets.encKey, nonce, 1, ct);
+      const parsed = JSON.parse(decUtf8(plain));
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /* =========================================================================
+   * 2. TINY PURE-JS MQTT 3.1.1 OVER WEBSOCKET CLIENT (Zero external CDNs!)
+   * ========================================================================= */
+  class MiniMqttWs {
+    constructor(url, clientId, { onConnect, onMessage, onClose }) {
+      this.url = url;
+      this.clientId = clientId;
+      this.onConnect = onConnect;
+      this.onMessage = onMessage;
+      this.onClose = onClose;
+      this.ws = null;
+      this.buf = new Uint8Array(0);
+      this.pktId = 1;
+      this.pingTimer = null;
+      this.connected = false;
+      this.closed = false;
+    }
+
+    static encodeRemLen(len) {
+      const out = [];
+      do {
+        let b = len % 128;
+        len = Math.floor(len / 128);
+        if (len > 0) b |= 0x80;
+        out.push(b);
+      } while (len > 0);
+      return out;
+    }
+
+    static strBytes(s) {
+      const b = encUtf8(s);
+      return [ (b.length >> 8) & 0xff, b.length & 0xff, ...b ];
+    }
+
+    connect() {
+      this.ws = new WebSocket(this.url, "mqtt");
+      this.ws.binaryType = "arraybuffer";
+      this.ws.onopen = () => {
+        const vh = [0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x1e]; // MQTT 3.1.1, clean, keepalive=30s
+        const pl = MiniMqttWs.strBytes(this.clientId);
+        const rem = MiniMqttWs.encodeRemLen(vh.length + pl.length);
+        this.ws.send(new Uint8Array([0x10, ...rem, ...vh, ...pl]));
+      };
+      this.ws.onmessage = (ev) => {
+        const chunk = new Uint8Array(ev.data);
+        const merged = new Uint8Array(this.buf.length + chunk.length);
+        merged.set(this.buf, 0);
+        merged.set(chunk, this.buf.length);
+        this.buf = merged;
+        this._parseBuffer();
+      };
+      this.ws.onerror = () => {};
+      this.ws.onclose = () => {
+        this._cleanup();
+        if (!this.closed && this.onClose) this.onClose();
+      };
+    }
+
+    _parseBuffer() {
+      while (this.buf.length >= 2) {
+        let mult = 1, remLen = 0, idx = 1, byte = 0;
+        let completeLen = false;
+        while (idx < this.buf.length && idx <= 4) {
+          byte = this.buf[idx++];
+          remLen += (byte & 0x7f) * mult;
+          mult *= 128;
+          if ((byte & 0x80) === 0) { completeLen = true; break; }
+        }
+        if (!completeLen) return;
+        const total = idx + remLen;
+        if (this.buf.length < total) return;
+
+        const header = this.buf[0];
+        const body = this.buf.subarray(idx, total);
+        this.buf = this.buf.subarray(total);
+
+        const pktType = header >> 4;
+        if (pktType === 2) { // CONNACK
+          if (body.length >= 2 && body[1] === 0) {
+            this.connected = true;
+            this.pingTimer = setInterval(() => {
+              if (this.ws && this.ws.readyState === 1) this.ws.send(new Uint8Array([0xc0, 0x00]));
+            }, 20000);
+            if (this.onConnect) this.onConnect();
+          } else {
+            this.close();
+          }
+        } else if (pktType === 3) { // PUBLISH
+          const qos = (header >> 1) & 0x03;
+          const tLen = (body[0] << 8) | body[1];
+          const topic = decUtf8(body.subarray(2, 2 + tLen));
+          let pos = 2 + tLen;
+          if (qos > 0) {
+            const pidHi = body[pos], pidLo = body[pos + 1];
+            pos += 2;
+            if (qos === 1 && this.ws && this.ws.readyState === 1) {
+              this.ws.send(new Uint8Array([0x40, 0x02, pidHi, pidLo])); // PUBACK
+            }
+          }
+          const payload = decUtf8(body.subarray(pos));
+          if (this.onMessage) this.onMessage(topic, payload);
+        }
+      }
+    }
+
+    subscribe(topic) {
+      if (!this.ws || this.ws.readyState !== 1) return;
+      const pid = this.pktId++ & 0xffff;
+      const body = [(pid >> 8) & 0xff, pid & 0xff, ...MiniMqttWs.strBytes(topic), 0x01];
+      const rem = MiniMqttWs.encodeRemLen(body.length);
+      this.ws.send(new Uint8Array([0x82, ...rem, ...body]));
+    }
+
+    publish(topic, textPayload) {
+      if (!this.ws || this.ws.readyState !== 1 || !this.connected) return false;
+      const tBytes = MiniMqttWs.strBytes(topic);
+      const pBytes = encUtf8(textPayload);
+      const rem = MiniMqttWs.encodeRemLen(tBytes.length + pBytes.length);
+      const pkt = new Uint8Array(1 + rem.length + tBytes.length + pBytes.length);
+      let o = 0;
+      pkt[o++] = 0x30; // PUBLISH QoS 0 (fast & low overhead over TLS WebSocket)
+      for (const b of rem) pkt[o++] = b;
+      for (const b of tBytes) pkt[o++] = b;
+      pkt.set(pBytes, o);
+      this.ws.send(pkt);
+      return true;
+    }
+
+    _cleanup() {
+      this.connected = false;
+      if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+    }
+
+    close() {
+      this.closed = true;
+      this._cleanup();
+      if (this.ws) {
+        try { if (this.ws.readyState === 1) this.ws.send(new Uint8Array([0xe0, 0x00])); } catch {}
+        try { this.ws.close(); } catch {}
+        this.ws = null;
+      }
+    }
+  }
+
+  /* =========================================================================
+   * 3. APP STATE, UI ELEMENTS & HELPERS
+   * ========================================================================= */
+  const BROKERS = {
+    emqx: { url: "wss://broker.emqx.io:8084/mqtt", label: "EMQX" },
+    hivemq: { url: "wss://broker.hivemq.com:8884/mqtt", label: "HiveMQ" },
+  };
+  const COLORS = ["#ff5e7e", "#8b5cf6", "#2ed573", "#38bdf8", "#f59e0b", "#ec4899", "#14b8a6", "#f97316"];
+  const WORDS = [
+    "amber","aurora","berry","breeze","candle","cherry","cinema","cloud","clover","cocoa",
+    "comet","coral","cozy","dream","ember","honey","indigo","jasmine","lantern","lilac",
+    "lunar","maple","meadow","mocha","moon","nebula","peach","pearl","popcorn","rain",
+    "rose","ruby","sky","spark","star","sunset","velvet","violet","willow"
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const playerShell = $("playerShell");
+  const dropOverlay = $("dropOverlay");
+  const warnBanner = $("warnBanner");
+
+  const clientId = toHex(randomBytes(8));
+  const myColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+
+  const state = {
+    connected: false,
+    connecting: false,
+    mqtt: null,
+    secrets: null,
+    brokerLabel: "",
+    movieName: "",
+    movieUrl: null,
+    subUrl: null,
+    ready: false,
+    offsetSec: 0,
+    glowOn: true,
+    reactionsOn: true,
+    subSizeIdx: 1,
+    activeTab: "room",
+
+    lastActorId: null,
+    suppressUntil: 0,
+    lastVideoPos: 0,
+    lastPollMs: performance.now(),
+    currentRate: 1.0,
+
+    peers: new Map(), // id -> { id, name, color, platform, state, pos, rate, filename, length, ready, sentAt, lastSeen, pingMs, clockOffset, rttSamples, offsetSamples }
+    hbTimer: null,
+    pingTimer: null,
+    pollTimer: null,
+    glowTimer: null,
+    countdownTimer: null,
+    reconnectTimer: null,
+  };
+
+  const fmtTime = (sec) => {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return [h, m, r].map((v) => String(v).padStart(2, "0")).join(":");
+  };
+
+  const genCode = () => {
+    const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)];
+    const num = 1000 + Math.floor(Math.random() * 9000);
+    return `${pick()}-${pick()}-${pick()}-${num}`;
+  };
+
+  let toastTimer = null;
+  function showToast(text) {
+    const el = $("playerToast");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function addChat(type, author, text, color) {
+    const log = $("chatLog");
+    const div = document.createElement("div");
+    if (type === "sys") {
+      div.className = "msg sys";
+      div.textContent = text;
+    } else {
+      div.className = "msg";
+      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const au = document.createElement("span");
+      au.className = "author";
+      au.style.color = color || "#ff5e7e";
+      au.textContent = author;
+      const tm = document.createElement("span");
+      tm.className = "time";
+      tm.textContent = nowStr;
+      meta.append(au, tm);
+      const body = document.createElement("div");
+      body.textContent = text;
+      div.append(meta, body);
+      if (state.activeTab !== "chat") $("unreadDot").classList.add("show");
+    }
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function spawnReaction(emoji, who) {
+    if (!state.reactionsOn) return;
+    const layer = $("reactionLayer");
+    const el = document.createElement("div");
+    el.className = "float-emoji";
+    el.style.left = (12 + Math.random() * 76) + "%";
+    el.textContent = emoji;
+    if (who) {
+      const lbl = document.createElement("span");
+      lbl.textContent = who;
+      el.appendChild(lbl);
+    }
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 2700);
+  }
+
+  /* =========================================================================
+   * 4. LOCAL STORAGE PREFERENCES
+   * ========================================================================= */
+  function loadPrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("cineroom_v2_prefs") || "{}");
+      $("inpName").value = saved.name || "";
+      $("inpCode").value = saved.code || genCode();
+      $("selBroker").value = saved.broker || "auto";
+    } catch {
+      $("inpCode").value = genCode();
+    }
+  }
+  function savePrefs() {
+    try {
+      localStorage.setItem("cineroom_v2_prefs", JSON.stringify({
+        name: $("inpName").value.trim(),
+        code: $("inpCode").value.trim(),
+        broker: $("selBroker").value,
+      }));
+    } catch {}
+  }
+
+  /* =========================================================================
+   * 5. CONNECTION & MULTI-USER PROTOCOL
+   * ========================================================================= */
+  function myName() { return $("inpName").value.trim() || "Guest"; }
+
+  function sendEvent(type, extra = {}) {
+    if (!state.connected || !state.mqtt || !state.secrets) return false;
+    const payload = {
+      v: 2,
+      type,
+      sender: clientId,
+      name: myName(),
+      color: myColor,
+      platform: "web",
+      ts: Date.now() / 1000,
+      ...extra,
+    };
+    const enc = encryptObj(state.secrets, payload);
+    return state.mqtt.publish(state.secrets.topic, enc);
+  }
+
+  function myPlaybackPayload() {
+    const hasVideo = Boolean(state.movieUrl && !Number.isNaN(video.duration));
+    return {
+      pos: Number((video.currentTime || 0).toFixed(3)),
+      state: !hasVideo ? "idle" : (video.paused ? "paused" : "playing"),
+      rate: Number((video.playbackRate || 1).toFixed(3)),
+      filename: state.movieName || "",
+      length: hasVideo ? Math.round(video.duration || 0) : 0,
+      ready: state.ready,
+      sent_at: Date.now() / 1000,
+    };
+  }
+
+  function connectRoom() {
+    const code = $("inpCode").value.trim();
+    if (!code) { showToast("Enter a Secret Room Code first!"); return; }
+    savePrefs();
+    disconnectRoom(true);
+
+    state.connecting = true;
+    updateHeaderUI();
+    $("btnConnect").textContent = "Connecting...";
+    $("btnConnect").disabled = true;
+
+    state.secrets = deriveRoomSecrets(code);
+    const mode = $("selBroker").value;
+    const order = mode === "emqx" ? ["emqx"] : mode === "hivemq" ? ["hivemq"] : ["emqx", "hivemq"];
+    tryNextBroker(order, 0);
+  }
+
+  function tryNextBroker(order, idx) {
+    if (idx >= order.length) {
+      state.connecting = false;
+      $("btnConnect").textContent = "Connect to Room";
+      $("btnConnect").disabled = false;
+      updateHeaderUI();
+      addChat("sys", "", "Could not reach relay server. Check your internet connection.");
+      showToast("Connection failed");
+      return;
+    }
+    const b = BROKERS[order[idx]];
+    let settled = false;
+    const mqtt = new MiniMqttWs(b.url, `cr-${clientId}-${Math.floor(Math.random()*999)}`, {
+      onConnect: () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        state.connecting = false;
+        state.connected = true;
+        state.brokerLabel = b.label;
+        mqtt.subscribe(state.secrets.topic);
+        $("btnConnect").textContent = "Disconnect";
+        $("btnConnect").disabled = false;
+        addChat("sys", "", `Connected to private room via ${b.label} (E2E encrypted).`);
+        showToast(`Connected via ${b.label}`);
+        sendEvent("hello", myPlaybackPayload());
+        startLoops();
+        updateHeaderUI();
+        renderMembers();
+      },
+      onMessage: (_topic, payload) => {
+        const msg = decryptObj(state.secrets, payload);
+        if (!msg || msg.sender === clientId) return;
+        handleRemoteEvent(msg);
+      },
+      onClose: () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          tryNextBroker(order, idx + 1);
+        } else if (state.connected) {
+          state.connected = false;
+          updateHeaderUI();
+          addChat("sys", "", "Connection lost. Reconnecting in 3s...");
+          clearTimeout(state.reconnectTimer);
+          state.reconnectTimer = setTimeout(() => {
+            if (!state.connected && state.secrets) connectRoom();
+          }, 3000);
+        }
+      },
+    });
+    state.mqtt = mqtt;
+    const timeout = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        mqtt.close();
+        tryNextBroker(order, idx + 1);
+      }
+    }, 6000);
+    mqtt.connect();
+  }
+
+  function disconnectRoom(silent = false) {
+    clearTimeout(state.reconnectTimer);
+    stopLoops();
+    if (state.connected) sendEvent("bye", {});
+    if (state.mqtt) { state.mqtt.close(); state.mqtt = null; }
+    state.connected = false;
+    state.connecting = false;
+    state.peers.clear();
+    state.lastActorId = null;
+    $("btnConnect").textContent = "Connect to Room";
+    $("btnConnect").disabled = false;
+    updateHeaderUI();
+    renderMembers();
+    if (!silent) addChat("sys", "", "Disconnected from room.");
+  }
+
+  function startLoops() {
+    stopLoops();
+    state.hbTimer = setInterval(() => {
+      if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
+      pruneOfflinePeers();
+    }, 3000);
+
+    state.pingTimer = setInterval(() => {
+      if (state.connected) {
+        sendEvent("ping", { ping_id: toHex(randomBytes(4)), t0: Date.now() / 1000 });
+      }
+    }, 5000);
+
+    state.pollTimer = setInterval(pollLocalVideo, 250);
+  }
+
+  function stopLoops() {
+    clearInterval(state.hbTimer);
+    clearInterval(state.pingTimer);
+    clearInterval(state.pollTimer);
+  }
+
+  function pruneOfflinePeers() {
+    const now = performance.now();
+    let changed = false;
+    for (const [id, peer] of state.peers.entries()) {
+      if (now - peer.lastSeen > 12000) {
+        state.peers.delete(id);
+        addChat("sys", "", `${peer.name} went offline.`);
+        changed = true;
+      }
+    }
+    if (changed) {
+      updateHeaderUI();
+      renderMembers();
+      checkDurationMismatch();
+    }
+  }
+
+  function getOrCreatePeer(msg) {
+    let p = state.peers.get(msg.sender);
+    if (!p) {
+      p = {
+        id: msg.sender,
+        name: msg.name || "Friend",
+        color: msg.color || "#38bdf8",
+        platform: msg.platform || "web",
+        state: "idle",
+        pos: 0,
+        rate: 1,
+        filename: "",
+        length: 0,
+        ready: false,
+        sentAt: 0,
+        lastSeen: performance.now(),
+        pingMs: null,
+        clockOffset: 0,
+        rttSamples: [],
+        offsetSamples: [],
+      };
+      state.peers.set(msg.sender, p);
+      return { peer: p, isNew: true };
+    }
+    p.name = msg.name || p.name;
+    if (msg.color) p.color = msg.color;
+    if (msg.platform) p.platform = msg.platform;
+    p.lastSeen = performance.now();
+    return { peer: p, isNew: false };
+  }
+
+  function median(arr) {
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+
+  function estimateTarget(msg, peer) {
+    const nowSec = Date.now() / 1000;
+    const offset = peer ? peer.clockOffset : 0;
+    const sentAt = typeof msg.sent_at === "number" ? msg.sent_at : nowSec;
+    const elapsed = Math.min(2.5, Math.max(0, (nowSec + offset) - sentAt));
+    const basePos = Number(msg.pos || 0);
+    const rate = Number(msg.rate || 1);
+    const adv = msg.state === "playing" ? elapsed * rate : 0;
+    return Math.max(0, basePos + adv + state.offsetSec);
+  }
+
+  function handleRemoteEvent(msg) {
+    const { peer, isNew } = getOrCreatePeer(msg);
+    const type = msg.type;
+
+    if (type === "bye") {
+      state.peers.delete(msg.sender);
+      addChat("sys", "", `${peer.name} left the room.`);
+      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+      return;
+    }
+
+    if (isNew && type !== "hello") {
+      addChat("sys", "", `${peer.name} joined the room.`);
+    }
+
+    if (type === "ping") {
+      if (!msg.target || msg.target === clientId) {
+        sendEvent("pong", { target: msg.sender, ping_id: msg.ping_id, t0: msg.t0, t_recv: Date.now() / 1000 });
+      }
+      updateHeaderUI(); renderMembers();
+      return;
+    }
+
+    if (type === "pong" && msg.target === clientId) {
+      const now = Date.now() / 1000;
+      const t0 = Number(msg.t0 || 0);
+      const tRecv = Number(msg.t_recv || now);
+      if (t0 > 0 && now >= t0) {
+        const rttSec = now - t0;
+        peer.rttSamples.push(rttSec * 1000);
+        peer.offsetSamples.push(tRecv - (t0 + rttSec / 2));
+        if (peer.rttSamples.length > 5) peer.rttSamples.shift();
+        if (peer.offsetSamples.length > 5) peer.offsetSamples.shift();
+        peer.pingMs = median(peer.rttSamples);
+        peer.clockOffset = median(peer.offsetSamples);
+        renderMembers();
+      }
+      return;
+    }
+
+    if (type === "hello") {
+      addChat("sys", "", `${peer.name} joined the room.`);
+      updatePeerPlayback(peer, msg);
+      sendEvent("heartbeat", myPlaybackPayload());
+      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+      return;
+    }
+
+    if (type === "chat") {
+      if (msg.text) addChat("chat", peer.name, String(msg.text), peer.color);
+      return;
+    }
+
+    if (type === "reaction") {
+      if (msg.emoji) {
+        spawnReaction(msg.emoji, peer.name);
+        addChat("sys", "", `${peer.name} reacted ${msg.emoji}`);
+      }
+      return;
+    }
+
+    if (type === "ready") {
+      peer.ready = Boolean(msg.ready);
+      addChat("sys", "", `${peer.name} is ${peer.ready ? "Ready ✓" : "not ready"}`);
+      renderMembers();
+      return;
+    }
+
+    if (type === "countdown") {
+      state.lastActorId = msg.sender;
+      const startPos = Number(msg.start_pos || 0) + state.offsetSec;
+      runCountdown(Number(msg.seconds || 3), Math.max(0, startPos), peer.name);
+      return;
+    }
+
+    if (type === "play" || type === "pause" || type === "seek") {
+      updatePeerPlayback(peer, msg);
+      state.lastActorId = msg.sender;
+      applyRemotePlayback(type, msg, peer);
+      renderMembers();
+      return;
+    }
+
+    if (type === "heartbeat") {
+      updatePeerPlayback(peer, msg);
+      maybeCorrectDrift(msg, peer);
+      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+    }
+  }
+
+  function updatePeerPlayback(peer, msg) {
+    if (msg.state) peer.state = msg.state;
+    if (typeof msg.pos === "number") peer.pos = msg.pos;
+    if (typeof msg.rate === "number") peer.rate = msg.rate;
+    if (typeof msg.filename === "string") peer.filename = msg.filename;
+    if (typeof msg.length === "number") peer.length = msg.length;
+    if (typeof msg.ready === "boolean") peer.ready = msg.ready;
+    if (typeof msg.sent_at === "number") peer.sentAt = msg.sent_at;
+  }
+
+  function applyRemotePlayback(type, msg, peer) {
+    if (!state.movieUrl) return;
+    const target = estimateTarget(msg, peer);
+    state.suppressUntil = performance.now() + 1500;
+    if (Math.abs(video.playbackRate - 1) > 0.01) {
+      video.playbackRate = 1.0;
+      state.currentRate = 1.0;
+    }
+
+    if (type === "pause") {
+      video.pause();
+      if (Math.abs(video.currentTime - target) > 0.6) video.currentTime = target;
+      showToast(`⏸ ${peer.name} paused at ${fmtTime(target)}`);
+    } else if (type === "play") {
+      if (Math.abs(video.currentTime - target) > 0.8) video.currentTime = target;
+      video.play().catch(() => showToast("Tap video to allow playback"));
+      showToast(`▶ ${peer.name} played`);
+    } else if (type === "seek") {
+      video.currentTime = target;
+      if (msg.state === "playing") video.play().catch(() => {});
+      else video.pause();
+      showToast(`⏩ ${peer.name} jumped to ${fmtTime(target)}`);
+    }
+    state.lastVideoPos = target;
+    setSyncBadge("In Sync", "online");
+  }
+
+  function getLeaderId() {
+    const activeIds = [clientId, ...Array.from(state.peers.keys())];
+    if (state.lastActorId && activeIds.includes(state.lastActorId)) return state.lastActorId;
+    activeIds.sort();
+    return activeIds[0];
+  }
+
+  function maybeCorrectDrift(msg, peer) {
+    if (!state.movieUrl || video.paused || peer.state !== "playing") return;
+    const leaderId = getLeaderId();
+    if (leaderId !== peer.id) {
+      if (leaderId === clientId && Math.abs(video.playbackRate - 1) > 0.01) {
+        video.playbackRate = 1.0;
+        state.currentRate = 1.0;
+      }
+      if (leaderId === clientId) setSyncBadge("Leader • In Sync", "online");
+      return;
+    }
+    if (performance.now() < state.suppressUntil) return;
+
+    const target = estimateTarget(msg, peer);
+    const drift = target - video.currentTime; // >0 means we are behind
+
+    if (Math.abs(drift) <= 0.35) {
+      if (Math.abs(video.playbackRate - 1) > 0.01) {
+        video.playbackRate = 1.0;
+        state.currentRate = 1.0;
+      }
+      setSyncBadge("In Sync", "online");
+    } else if (Math.abs(drift) <= 1.8) {
+      const rate = drift > 0 ? 1.04 : 0.96;
+      if (Math.abs(video.playbackRate - rate) > 0.005) {
+        video.playbackRate = rate;
+        state.currentRate = rate;
+      }
+      setSyncBadge("Catching up...", "waiting");
+    } else {
+      state.suppressUntil = performance.now() + 2000;
+      video.currentTime = target;
+      video.playbackRate = 1.0;
+      state.currentRate = 1.0;
+      state.lastVideoPos = target;
+      setSyncBadge("Re-syncing...", "waiting");
+    }
+  }
+
+  function pollLocalVideo() {
+    const now = performance.now();
+    if (!state.movieUrl) { state.lastPollMs = now; return; }
+    const dt = (now - state.lastPollMs) / 1000;
+    state.lastPollMs = now;
+    if (now < state.suppressUntil) {
+      state.lastVideoPos = video.currentTime;
+      return;
+    }
+    const expected = video.paused ? 0 : dt * (video.playbackRate || 1);
+    const delta = Math.abs((video.currentTime - state.lastVideoPos) - expected);
+    if (delta > 1.8 && state.connected) {
+      state.lastActorId = clientId;
+      sendEvent("seek", myPlaybackPayload());
+    }
+    state.lastVideoPos = video.currentTime;
+  }
+
+  /* Video local user event hooks */
+  video.addEventListener("play", () => {
+    if (!state.connected || performance.now() < state.suppressUntil) return;
+    state.lastActorId = clientId;
+    if (Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
+    sendEvent("play", myPlaybackPayload());
+  });
+  video.addEventListener("pause", () => {
+    if (!state.connected || performance.now() < state.suppressUntil) return;
+    state.lastActorId = clientId;
+    sendEvent("pause", myPlaybackPayload());
+  });
+  video.addEventListener("seeked", () => {
+    if (!state.connected || performance.now() < state.suppressUntil) return;
+    state.lastActorId = clientId;
+    state.lastVideoPos = video.currentTime;
+    sendEvent("seek", myPlaybackPayload());
+  });
+
+  /* Synchronized 3-2-1 Countdown */
+  function runCountdown(seconds, startPos, starterName) {
+    clearInterval(state.countdownTimer);
+    const ov = $("countdownOverlay");
+    const numEl = $("countdownNum");
+    const subEl = $("countdownSub");
+
+    if (state.movieUrl) {
+      state.suppressUntil = performance.now() + (seconds + 1.5) * 1000;
+      video.pause();
+      video.currentTime = startPos;
+      video.playbackRate = 1.0;
+    }
+
+    let left = Math.max(1, Math.round(seconds));
+    numEl.textContent = String(left);
+    subEl.textContent = `${starterName} started a group countdown!`;
+    ov.classList.add("active");
+
+    state.countdownTimer = setInterval(() => {
+      left -= 1;
+      if (left > 0) {
+        numEl.textContent = String(left);
+      } else {
+        clearInterval(state.countdownTimer);
+        numEl.textContent = "🎬";
+        subEl.textContent = "Enjoy the movie!";
+        if (state.movieUrl) {
+          video.play().catch(() => showToast("Tap play to start!"));
+        }
+        setTimeout(() => ov.classList.remove("active"), 700);
+      }
+    }, 1000);
+  }
+
+  /* =========================================================================
+   * 6. MOVIE & SUBTITLE LOADING + AMBIENT GLOW
+   * ========================================================================= */
+  function loadMovieFile(file) {
+    if (!file) return;
+    if (state.movieUrl) URL.revokeObjectURL(state.movieUrl);
+    state.movieUrl = URL.createObjectURL(file);
+    state.movieName = file.name;
+    video.src = state.movieUrl;
+    video.pause();
+    dropOverlay.classList.add("hidden");
+    showToast(`Loaded: ${file.name}`);
+    addChat("sys", "", `Loaded movie: ${file.name}`);
+
+    if (file.name.toLowerCase().endsWith(".mkv")) {
+      setTimeout(() => {
+        if (state.movieName === file.name) {
+          warnBanner.innerHTML = `💡 <b>MKV tip:</b> Most MKVs play great here. If you hear no audio (Dolby AC3/DTS), Windows users can open <b>CineRoom-VLC.exe</b> with the same Room Code to sync in this exact room!`;
+          warnBanner.classList.add("show");
+        }
+      }, 600);
+    } else {
+      warnBanner.classList.remove("show");
+    }
+
+    video.onloadedmetadata = () => {
+      if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
+      renderMembers();
+      checkDurationMismatch();
+    };
+  }
+
+  function srtToVtt(srtText) {
+    const clean = srtText.replace(/\r+/g, "").trim();
+    const converted = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+    return "WEBVTT\n\n" + converted;
+  }
+
+  function loadSubtitleFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || "");
+      const vtt = file.name.toLowerCase().endsWith(".vtt") ? text : srtToVtt(text);
+      if (state.subUrl) URL.revokeObjectURL(state.subUrl);
+      state.subUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+      Array.from(video.querySelectorAll("track")).forEach((t) => t.remove());
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.label = file.name;
+      track.srclang = "en";
+      track.default = true;
+      track.src = state.subUrl;
+      video.appendChild(track);
+      if (video.textTracks[0]) video.textTracks[0].mode = "showing";
+      showToast(`Subtitles loaded: ${file.name}`);
+    };
+    reader.readAsText(file);
+  }
+
+  /* Lightweight Ambient Glow (samples 8x8 tiny canvas every 1.6s -> ~0% CPU) */
+  const glowCanvas = document.createElement("canvas");
+  glowCanvas.width = 8; glowCanvas.height = 8;
+  const glowCtx = glowCanvas.getContext("2d", { willReadFrequently: true });
+  state.glowTimer = setInterval(() => {
+    if (!state.glowOn || !state.movieUrl || video.paused || video.readyState < 2) return;
+    try {
+      glowCtx.drawImage(video, 0, 0, 8, 8);
+      const data = glowCtx.getImageData(0, 0, 8, 8).data;
+      let r = 0, g = 0, b = 0, c = 0;
+      for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i+1]; b += data[i+2]; c++; }
+      r = Math.round(r / c); g = Math.round(g / c); b = Math.round(b / c);
+      document.documentElement.style.setProperty("--glow", `rgba(${r}, ${g}, ${b}, 0.42)`);
+    } catch {}
+  }, 1600);
+
+  /* =========================================================================
+   * 7. UI RENDERING & EVENT BINDINGS
+   * ========================================================================= */
+  function setSyncBadge(text, cls) {
+    const el = $("syncPill");
+    el.textContent = `Sync: ${text}`;
+    el.className = "pill" + (cls ? ` ${cls}` : "");
+  }
+
+  function updateHeaderUI() {
+    const pill = $("connPill");
+    const txt = $("connText");
+    const count = state.peers.size + 1;
+    $("peopleCount").textContent = String(count);
+
+    if (state.connected) {
+      if (state.peers.size > 0) {
+        pill.className = "pill online";
+        txt.textContent = `${count} in room • ${state.brokerLabel}`;
+      } else {
+        pill.className = "pill waiting";
+        txt.textContent = `Waiting for friends • ${state.brokerLabel}`;
+      }
+    } else if (state.connecting) {
+      pill.className = "pill waiting";
+      txt.textContent = "Connecting...";
+    } else {
+      pill.className = "pill";
+      txt.textContent = "Offline";
+      setSyncBadge("Waiting", "");
+    }
+  }
+
+  function checkDurationMismatch() {
+    if (!state.movieUrl || !video.duration) return;
+    const myLen = Math.round(video.duration);
+    for (const p of state.peers.values()) {
+      if (p.length > 0 && Math.abs(myLen - p.length) > 5) {
+        warnBanner.innerHTML = `⚠️ <b>Duration mismatch:</b> Your movie differs from <b>${p.name}</b>'s by ${Math.abs(myLen - p.length)}s. Use the <b>Movie Offset</b> buttons in the Room tab if scenes don't match.`;
+        warnBanner.classList.add("show");
+        return;
+      }
+    }
+  }
+
+  function renderMembers() {
+    const list = $("membersList");
+    list.innerHTML = "";
+    const leaderId = getLeaderId();
+
+    const makeCard = ({ name, color, platform, mState, pos, ready, pingMs, isMe, isLeader }) => {
+      const card = document.createElement("div");
+      card.className = "member-card";
+      const av = document.createElement("div");
+      av.className = "avatar";
+      av.style.background = color;
+      av.textContent = (name || "?").slice(0, 1).toUpperCase();
+
+      const info = document.createElement("div");
+      info.className = "member-info";
+      const nm = document.createElement("div");
+      nm.className = "member-name";
+      nm.textContent = name + (isMe ? " (You)" : "");
+      if (isLeader) {
+        const b = document.createElement("span");
+        b.className = "badge host";
+        b.textContent = "Leader";
+        nm.appendChild(b);
+      }
+      if (ready) {
+        const b = document.createElement("span");
+        b.className = "badge ready";
+        b.textContent = "Ready ✓";
+        nm.appendChild(b);
+      }
+
+      const sub = document.createElement("div");
+      sub.className = "member-sub";
+      const icon = platform === "vlc" ? "🖥️ VLC" : "🌐 Web";
+      const st = mState === "playing" ? `▶ ${fmtTime(pos)}` : mState === "paused" ? `⏸ ${fmtTime(pos)}` : "No movie";
+      const ping = pingMs != null ? ` • ${Math.round(pingMs)}ms` : "";
+      sub.textContent = `${icon} • ${st}${ping}`;
+
+      info.append(nm, sub);
+      card.append(av, info);
+      list.appendChild(card);
+    };
+
+    const mePayload = myPlaybackPayload();
+    makeCard({
+      name: myName(),
+      color: myColor,
+      platform: "web",
+      mState: mePayload.state,
+      pos: mePayload.pos,
+      ready: state.ready,
+      pingMs: null,
+      isMe: true,
+      isLeader: leaderId === clientId,
+    });
+
+    const nowSec = Date.now() / 1000;
+    for (const p of state.peers.values()) {
+      let livePos = p.pos;
+      if (p.state === "playing" && p.sentAt > 0) {
+        const el = Math.min(5, Math.max(0, (nowSec + p.clockOffset) - p.sentAt));
+        livePos = p.pos + el * p.rate;
+      }
+      makeCard({
+        name: p.name,
+        color: p.color,
+        platform: p.platform,
+        mState: p.state,
+        pos: livePos,
+        ready: p.ready,
+        pingMs: p.pingMs,
+        isMe: false,
+        isLeader: leaderId === p.id,
+      });
+    }
+  }
+
+  /* Bind Tabs */
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.tab;
+      state.activeTab = tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
+      if (tab === "chat") $("unreadDot").classList.remove("show");
+      if (tab === "people") renderMembers();
+    });
+  });
+
+  /* Room Controls */
+  $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
+  $("btnShowCode").addEventListener("click", () => {
+    const inp = $("inpCode");
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  $("btnNewCode").addEventListener("click", () => {
+    if (state.connected) { showToast("Disconnect first to change room code"); return; }
+    $("inpCode").value = genCode();
+    savePrefs();
+  });
+  $("btnCopyCode").addEventListener("click", () => {
+    const code = $("inpCode").value.trim();
+    if (!code) return;
+    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+    showToast("Room code copied!");
+  });
+
+  /* Movie & Subtitle Pickers + Drag & Drop */
+  const openMovie = () => $("fileMovie").click();
+  const openSub = () => $("fileSub").click();
+  $("btnPick").addEventListener("click", openMovie);
+  $("btnPickBig").addEventListener("click", openMovie);
+  $("btnSub").addEventListener("click", openSub);
+  $("btnSubBig").addEventListener("click", openSub);
+  $("fileMovie").addEventListener("change", (e) => loadMovieFile(e.target.files[0]));
+  $("fileSub").addEventListener("change", (e) => loadSubtitleFile(e.target.files[0]));
+
+  ["dragenter", "dragover"].forEach((ev) => {
+    playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.add("dragover"); });
+  });
+  ["dragleave", "drop"].forEach((ev) => {
+    playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.remove("dragover"); });
+  });
+  playerShell.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files[0];
+    if (!file) return;
+    if (/\.(srt|vtt)$/i.test(file.name)) loadSubtitleFile(file);
+    else loadMovieFile(file);
+  });
+
+  /* Ready / Countdown / Sync Now */
+  $("btnReady").addEventListener("click", () => {
+    state.ready = !state.ready;
+    $("btnReady").classList.toggle("btn-green", state.ready);
+    $("btnReady").textContent = state.ready ? "✓ Ready!" : "✓ Ready";
+    if (state.connected) sendEvent("ready", { ready: state.ready });
+    renderMembers();
+  });
+
+  $("btnCountdown").addEventListener("click", () => {
+    if (!state.movieUrl) { showToast("Pick a movie first!"); return; }
+    const startPos = video.currentTime || 0;
+    if (state.connected) {
+      state.lastActorId = clientId;
+      sendEvent("countdown", { seconds: 3, start_pos: startPos, sent_at: Date.now() / 1000 });
+    }
+    runCountdown(3, startPos, myName());
+  });
+
+  $("btnSyncNow").addEventListener("click", () => {
+    if (!state.movieUrl) { showToast("Pick a movie first!"); return; }
+    const leaderId = getLeaderId();
+    const targetPeer = state.peers.get(leaderId) || state.peers.values().next().value;
+    if (!targetPeer || targetPeer.state === "idle") { showToast("No active peer playing yet"); return; }
+    const nowSec = Date.now() / 1000;
+    const elapsed = targetPeer.state === "playing" ? Math.min(5, Math.max(0, (nowSec + targetPeer.clockOffset) - targetPeer.sentAt)) : 0;
+    const pos = Math.max(0, targetPeer.pos + elapsed * targetPeer.rate + state.offsetSec);
+    state.suppressUntil = performance.now() + 1800;
+    state.lastActorId = targetPeer.id;
+    video.playbackRate = 1.0;
+    video.currentTime = pos;
+    if (targetPeer.state === "playing") video.play().catch(() => {});
+    else video.pause();
+    showToast(`Synced to ${targetPeer.name} (${fmtTime(pos)})`);
+    setSyncBadge("In Sync", "online");
+  });
+
+  /* Creative Toggles */
+  $("btnTheater").addEventListener("click", () => $("workspace").classList.toggle("theater"));
+  $("btnGlow").addEventListener("click", () => {
+    state.glowOn = !state.glowOn;
+    playerShell.classList.toggle("no-glow", !state.glowOn);
+    $("btnGlow").textContent = `✨ Glow: ${state.glowOn ? "On" : "Off"}`;
+  });
+  $("btnToggleReacts").addEventListener("click", () => {
+    state.reactionsOn = !state.reactionsOn;
+    $("btnToggleReacts").textContent = `Reactions: ${state.reactionsOn ? "On" : "Off"}`;
+  });
+  const SUB_SIZES = [["S", "17px"], ["M", "22px"], ["L", "29px"]];
+  $("btnSubSize").addEventListener("click", () => {
+    state.subSizeIdx = (state.subSizeIdx + 1) % SUB_SIZES.length;
+    const [lbl, px] = SUB_SIZES[state.subSizeIdx];
+    document.documentElement.style.setProperty("--sub-size", px);
+    $("btnSubSize").textContent = `Aa: ${lbl}`;
+  });
+
+  /* Offset Controls */
+  document.querySelectorAll("[data-offset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.offsetSec = Math.round(Math.max(-300, Math.min(300, state.offsetSec + Number(btn.dataset.offset))) * 10) / 10;
+      $("lblOffset").textContent = `${state.offsetSec >= 0 ? "+" : ""}${state.offsetSec.toFixed(1)}s`;
+    });
+  });
+  $("btnResetOffset").addEventListener("click", () => {
+    state.offsetSec = 0;
+    $("lblOffset").textContent = "0.0s";
+  });
+
+  /* Reactions & Chat */
+  $("reactButtons").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-emoji]");
+    if (!btn) return;
+    const emoji = btn.dataset.emoji;
+    spawnReaction(emoji, "You");
+    if (state.connected) sendEvent("reaction", { emoji });
+  });
+
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("inpChat").value.trim();
+    if (!text) return;
+    if (!state.connected) { showToast("Connect to a room first to chat!"); return; }
+    sendEvent("chat", { text });
+    addChat("chat", myName(), text, myColor);
+    $("inpChat").value = "";
+  });
+
+  /* Keyboard Shortcuts */
+  document.addEventListener("keydown", (e) => {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (e.code === "Space" && state.movieUrl) {
+      e.preventDefault();
+      video.paused ? video.play().catch(() => {}) : video.pause();
+    } else if (e.key === "ArrowRight" && state.movieUrl) {
+      video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
+    } else if (e.key === "ArrowLeft" && state.movieUrl) {
+      video.currentTime = Math.max(0, video.currentTime - 5);
+    } else if (e.key.toLowerCase() === "f" && state.movieUrl) {
+      document.fullscreenElement ? document.exitFullscreen() : playerShell.requestFullscreen().catch(() => {});
+    } else if (e.key.toLowerCase() === "m") {
+      video.muted = !video.muted;
+    } else if (e.key.toLowerCase() === "t") {
+      $("workspace").classList.toggle("theater");
+    }
+  });
+
+  window.addEventListener("beforeunload", () => {
+    savePrefs();
+    if (state.connected) sendEvent("bye", {});
+  });
+
+  /* Live UI refresh every 1s for peer timestamps */
+  setInterval(() => {
+    if (state.activeTab === "people" && state.peers.size > 0) renderMembers();
+  }, 1000);
+
+  loadPrefs();
+  renderMembers();
+})();
+</script>
+</body>
+</html>
