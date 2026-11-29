@@ -123,9 +123,18 @@
   }
 
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
-  video::cue {
-    font-size: var(--sub-size); background: rgba(0, 0, 0, 0.65); color: #fff;
-    text-shadow: 0 2px 4px rgba(0,0,0,0.9);
+  video::cue { font-size: 1px; color: transparent; background: transparent; }
+  .sub-overlay {
+    position: absolute; bottom: 8%; left: 50%; transform: translateX(-50%);
+    z-index: 7; pointer-events: none; text-align: center; max-width: 86%;
+  }
+  .sub-overlay span {
+    display: inline; background: rgba(0, 0, 0, 0.72); color: #fff;
+    font-family: Arial, "Liberation Sans", sans-serif;
+    font-size: var(--sub-size, 22px); font-weight: 500;
+    line-height: 1.6; padding: 3px 10px; border-radius: 3px;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.5);
+    box-decoration-break: clone; -webkit-box-decoration-break: clone;
   }
 
   /* Drop overlay */
@@ -468,6 +477,7 @@
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
         <video id="video" controls playsinline preload="metadata" controlsList="nofullscreen"></video>
+        <div id="subOverlay" class="sub-overlay"></div>
 
         <div id="dropOverlay" class="drop-overlay">
           <div class="drop-icon">🍿</div>
@@ -591,7 +601,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.2</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.3</div>
     </section>
 
     <aside class="sidebar">
@@ -709,7 +719,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.6.2";
+  const SITE_VERSION = "v2.6.3";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -2783,6 +2793,7 @@
     state.selectedSubIdx = idx;
     if (idx < 0 || !state.subOptions[idx]) {
       Array.from(video.textTracks || []).forEach((t) => { t.mode = "disabled"; });
+      if ($("subOverlay")) $("subOverlay").innerHTML = "";
       refreshTrackSelectors();
       if (broadcast && state.connected && $("chkSyncTracks").checked) {
         sendEvent("track_change", { kind: "subtitle", index: -1, label: "Off", lang: "", disabled: true });
@@ -2994,6 +3005,23 @@
     inspectLocalMkv(file);
   }
 
+  function updateSubOverlay() {
+    const el = $("subOverlay");
+    if (!el) return;
+    const parts = [];
+    for (let i = 0; i < video.textTracks.length; i++) {
+      const t = video.textTracks[i];
+      if (t.mode === "hidden" && t.activeCues) {
+        for (let j = 0; j < t.activeCues.length; j++) {
+          parts.push(t.activeCues[j].text);
+        }
+      }
+    }
+    el.innerHTML = parts.length
+      ? parts.map((p) => `<span>${p.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>`).join("<br>")
+      : "";
+  }
+
   function attachSubtitleText(name, rawText) {
     const vtt = name.toLowerCase().endsWith(".vtt")
       ? rawText
@@ -3004,7 +3032,8 @@
     const track = document.createElement("track");
     track.kind = "subtitles"; track.label = name; track.srclang = "en"; track.default = true; track.src = state.subUrl;
     video.appendChild(track);
-    if (video.textTracks[0]) video.textTracks[0].mode = "showing";
+    const tt = video.textTracks[video.textTracks.length - 1];
+    if (tt) { tt.mode = "hidden"; tt.addEventListener("cuechange", updateSubOverlay); }
     showToast(`Subtitles loaded: ${name}`);
   }
 
