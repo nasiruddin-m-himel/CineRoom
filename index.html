@@ -560,6 +560,8 @@
         </div>
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
+
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.5.0</div>
     </section>
 
     <aside class="sidebar">
@@ -677,6 +679,9 @@
 <script>
 (() => {
   "use strict";
+  const SITE_VERSION = "v2.5.0";
+  const verEl = document.getElementById("siteVersion");
+  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Multi-Relay P2P + Encrypted RAM Stream`;
 
   const encUtf8 = (s) => new TextEncoder().encode(s);
   const decUtf8 = (b) => new TextDecoder().decode(b);
