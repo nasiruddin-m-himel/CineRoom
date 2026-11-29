@@ -948,6 +948,9 @@
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
       { urls: "stun:stun.cloudflare.com:3478" },
+      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
     ],
   };
   const CHUNK_FRAME_SIZE = 16384; // 16 KB DataChannel slices
@@ -1015,6 +1018,10 @@
     ramCache: new Map(), // "start-end" -> Uint8Array
     ramCacheBytes: 0,
     streamBytesWindow: [],
+    p2pConnectStatus: "",
+    p2pConnectTimer: null,
+    hostPendingIce: new Map(), // viewerId -> candidate[]
+    viewerPendingIce: [],
 
     ready: false,
     offsetSec: 0,
@@ -1208,10 +1215,16 @@
       const reg = await navigator.serviceWorker.register("./sw.js");
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) {
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 2500);
+          navigator.serviceWorker.addEventListener("controllerchange", () => {
+            clearTimeout(timer);
+            resolve();
+          }, { once: true });
+        });
       }
-      state.swReady = Boolean(navigator.serviceWorker.controller || reg.active);
-      return state.swReady;
+      state.swReady = Boolean(navigator.serviceWorker.controller);
+      return state.swReady || Boolean(reg.active);
     } catch {
       return false;
     }
@@ -1368,6 +1381,31 @@
     viewer.sending = false;
   }
 
+  function waitForIceGathering(pc, timeoutMs = 1800) {
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === "complete") return resolve();
+      const timer = setTimeout(() => {
+        pc.removeEventListener("icegatheringstatechange", onState);
+        resolve();
+      }, timeoutMs);
+      const onState = () => {
+        if (pc.iceGatheringState === "complete") {
+          clearTimeout(timer);
+          pc.removeEventListener("icegatheringstatechange", onState);
+          resolve();
+        }
+      };
+      pc.addEventListener("icegatheringstatechange", onState);
+    });
+  }
+
+  async function flushIceQueue(pc, queue) {
+    while (queue.length && pc && pc.remoteDescription) {
+      const cand = queue.shift();
+      try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch {}
+    }
+  }
+
   async function handleHostRtcOffer(msg) {
     if (!state.isHosting || !state.localFile) return;
     const viewerId = msg.sender;
@@ -1380,12 +1418,18 @@
     const pc = new RTCPeerConnection(RTC_CFG);
     const viewer = { pc, dc: null, queue: [], sending: false };
     state.hostViewers.set(viewerId, viewer);
+    addChat("sys", "", `📡 ${msg.name || "Friend"} is connecting to your movie stream...`);
 
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) sendEvent("rtc_ice", { target: viewerId, candidate: ev.candidate });
+      if (ev.candidate) {
+        sendEvent("rtc_ice", {
+          target: viewerId,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+        });
+      }
     };
-    pc.onconnectionstatechange = () => {
-      if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
+    pc.oniceconnectionstatechange = () => {
+      if (["failed", "closed", "disconnected"].includes(pc.iceConnectionState)) {
         updateP2PBanner();
       }
     };
@@ -1393,7 +1437,11 @@
       const dc = ev.channel;
       dc.binaryType = "arraybuffer";
       viewer.dc = dc;
-      dc.onopen = () => { updateP2PBanner(); showToast(`📡 ${msg.name || "Friend"} connected to stream!`); };
+      dc.onopen = () => {
+        updateP2PBanner();
+        showToast(`📡 ${msg.name || "Friend"} connected to stream!`);
+        addChat("sys", "", `✅ ${msg.name || "Friend"} P2P stream channel opened!`);
+      };
       dc.onmessage = (m) => {
         try {
           const req = JSON.parse(m.data);
@@ -1407,9 +1455,16 @@
     };
 
     await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const pending = state.hostPendingIce.get(viewerId);
+    if (pending) await flushIceQueue(pc, pending);
+
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    sendEvent("rtc_answer", { target: viewerId, sdp: pc.localDescription });
+    await waitForIceGathering(pc, 1800);
+    sendEvent("rtc_answer", {
+      target: viewerId,
+      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+    });
   }
 
   function requestRangeFromHost(start, end) {
@@ -1468,7 +1523,12 @@
 
     const okSw = await ensureServiceWorker();
     if (!okSw) {
-      showToast("Could not start Service Worker for RAM streaming.");
+      showToast("Could not start Service Worker — press F5 to reload once.");
+      return;
+    }
+    if (!navigator.serviceWorker.controller) {
+      showToast("Finishing one-time page setup — please press F5 (Refresh) once, then click Stream again!");
+      addChat("sys", "", "⚠️ Please refresh the page once (F5) so the Service Worker can intercept RAM stream chunks.");
       return;
     }
 
@@ -1477,6 +1537,8 @@
     state.streamHostId = hostPeer.id;
     state.streamHostName = hostPeer.name;
     state.streamInfo = { ...info };
+    state.viewerPendingIce = [];
+    state.p2pConnectStatus = `📡 Gathering network info for ${hostPeer.name}...`;
     showToast(`📡 Connecting P2P to ${hostPeer.name}...`);
     updateP2PBanner();
 
@@ -1486,11 +1548,41 @@
     state.viewerPc = pc;
     state.viewerDc = dc;
 
+    clearTimeout(state.p2pConnectTimer);
+    state.p2pConnectTimer = setTimeout(() => {
+      if (state.sourceType !== "p2p_stream" && state.viewerPc === pc) {
+        state.p2pConnectStatus = `⚠️ P2P connection to ${hostPeer.name} timed out (strict firewall/NAT) — click Retry`;
+        showToast("P2P timed out — click Retry Stream");
+        addChat("sys", "", "⚠️ P2P timed out (ICE state: " + pc.iceConnectionState + "). Try clicking Retry Stream.");
+        updateP2PBanner();
+      }
+    }, 18000);
+
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) sendEvent("rtc_ice", { target: hostPeer.id, candidate: ev.candidate });
+      if (ev.candidate) {
+        sendEvent("rtc_ice", {
+          target: hostPeer.id,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+        });
+      }
     };
+    pc.oniceconnectionstatechange = () => {
+      if (state.viewerPc !== pc) return;
+      if (state.sourceType !== "p2p_stream") {
+        state.p2pConnectStatus = `📡 Connecting P2P to ${hostPeer.name} (ICE: ${pc.iceConnectionState})...`;
+        if (pc.iceConnectionState === "failed") {
+          clearTimeout(state.p2pConnectTimer);
+          state.p2pConnectStatus = `❌ P2P failed (strict NAT/firewall) — click Retry`;
+          showToast("P2P failed — try clicking Retry Stream");
+        }
+        updateP2PBanner();
+      }
+    };
+
     dc.onmessage = (ev) => handleStreamFrame(ev.data);
     dc.onopen = () => {
+      clearTimeout(state.p2pConnectTimer);
+      state.p2pConnectStatus = "";
       state.sourceType = "p2p_stream";
       state.movieName = info.name;
       const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
@@ -1512,10 +1604,19 @@
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    sendEvent("rtc_offer", { target: hostPeer.id, sdp: pc.localDescription });
+    state.p2pConnectStatus = `📡 Waiting for ${hostPeer.name} to accept P2P stream...`;
+    updateP2PBanner();
+    await waitForIceGathering(pc, 1800);
+    sendEvent("rtc_offer", {
+      target: hostPeer.id,
+      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+    });
   }
 
   function stopViewerStream(clearVideo = true) {
+    clearTimeout(state.p2pConnectTimer);
+    state.p2pConnectStatus = "";
+    state.viewerPendingIce = [];
     clearRamCache();
     if (state.viewerDc) { try { state.viewerDc.close(); } catch {} state.viewerDc = null; }
     if (state.viewerPc) { try { state.viewerPc.close(); } catch {} state.viewerPc = null; }
@@ -1562,7 +1663,13 @@
     const hostPeer = Array.from(state.peers.values()).find((p) => p.hosting && p.hosting.streamId);
     if (hostPeer) {
       banner.classList.add("show");
-      txt.textContent = `📡 ${hostPeer.name} is hosting "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download!`;
+      if (state.p2pConnectStatus) {
+        txt.textContent = state.p2pConnectStatus;
+        btnStream.textContent = "🔄 Retry Stream";
+      } else {
+        txt.textContent = `📡 ${hostPeer.name} is hosting "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download!`;
+        btnStream.textContent = "▶ Stream in RAM (No Download)";
+      }
       btnStream.style.display = "inline-flex";
       btnStream.onclick = () => startStreamingFromHost(hostPeer);
       btnStop.style.display = "none";
@@ -1894,19 +2001,34 @@
 
     /* Direct WebRTC Signaling */
     if (type === "rtc_offer" && msg.target === clientId) {
-      handleHostRtcOffer(msg).catch(() => {});
+      handleHostRtcOffer(msg).catch((err) => addChat("sys", "", `⚠️ Host RTC error: ${err && err.message ? err.message : err}`));
       return;
     }
     if (type === "rtc_answer" && msg.target === clientId && state.viewerPc) {
-      try { await state.viewerPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch {}
+      try {
+        await state.viewerPc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        await flushIceQueue(state.viewerPc, state.viewerPendingIce);
+      } catch (err) {
+        addChat("sys", "", `⚠️ Answer error: ${err && err.message ? err.message : err}`);
+      }
       return;
     }
-    if (type === "rtc_ice" && msg.target === clientId) {
-      const targetPc = state.isHosting
-        ? (state.hostViewers.get(msg.sender) && state.hostViewers.get(msg.sender).pc)
-        : (state.streamHostId === msg.sender ? state.viewerPc : null);
-      if (targetPc && msg.candidate) {
-        try { await targetPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+    if (type === "rtc_ice" && msg.target === clientId && msg.candidate) {
+      if (state.isHosting) {
+        const hv = state.hostViewers.get(msg.sender);
+        if (hv && hv.pc && hv.pc.remoteDescription) {
+          try { await hv.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+        } else {
+          const q = state.hostPendingIce.get(msg.sender) || [];
+          q.push(msg.candidate);
+          state.hostPendingIce.set(msg.sender, q);
+        }
+      } else if (state.streamHostId === msg.sender) {
+        if (state.viewerPc && state.viewerPc.remoteDescription) {
+          try { await state.viewerPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+        } else {
+          state.viewerPendingIce.push(msg.candidate);
+        }
       }
       return;
     }
