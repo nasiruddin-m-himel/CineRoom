@@ -125,16 +125,23 @@
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   video::cue { font-size: 1px; color: transparent; background: transparent; }
   .sub-overlay {
-    position: absolute; bottom: 8%; left: 50%; transform: translateX(-50%);
-    z-index: 7; pointer-events: none; text-align: center; max-width: 86%;
+    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
+    z-index: 7; pointer-events: none; text-align: center; width: 88%;
+  }
+  #playerShell:fullscreen .sub-overlay,
+  #playerShell:-webkit-full-screen .sub-overlay {
+    bottom: max(13%, 116px);
   }
   .sub-overlay span {
-    display: inline; background: rgba(0, 0, 0, 0.72); color: #fff;
-    font-family: Arial, "Liberation Sans", sans-serif;
-    font-size: var(--sub-size, 22px); font-weight: 500;
-    line-height: 1.6; padding: 3px 10px; border-radius: 3px;
-    text-shadow: 1px 1px 2px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.5);
-    box-decoration-break: clone; -webkit-box-decoration-break: clone;
+    display: inline-block; background: transparent; color: #ffffff;
+    font-family: Arial, "Helvetica Neue", "Liberation Sans", sans-serif;
+    font-size: var(--sub-size, 24px); font-weight: 600;
+    line-height: 1.32; padding: 1px 6px;
+    text-shadow:
+      -2px -2px 0 #000,  0px -2px 0 #000,  2px -2px 0 #000,
+      -2px  0px 0 #000,                    2px  0px 0 #000,
+      -2px  2px 0 #000,  0px  2px 0 #000,  2px  2px 0 #000,
+      0 3px 6px rgba(0, 0, 0, 0.9);
   }
 
   /* Drop overlay */
@@ -601,7 +608,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.3</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.4</div>
     </section>
 
     <aside class="sidebar">
@@ -719,7 +726,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.6.3";
+  const SITE_VERSION = "v2.6.4";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -3005,20 +3012,30 @@
     inspectLocalMkv(file);
   }
 
+  function formatSubLine(raw) {
+    return raw
+      .replace(/\{\\[^}]*\}/g, "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/&lt;(\/?(?:i|b|u))&gt;/gi, "<$1>");
+  }
+
   function updateSubOverlay() {
     const el = $("subOverlay");
     if (!el) return;
-    const parts = [];
+    const lines = [];
     for (let i = 0; i < video.textTracks.length; i++) {
       const t = video.textTracks[i];
       if (t.mode === "hidden" && t.activeCues) {
         for (let j = 0; j < t.activeCues.length; j++) {
-          parts.push(t.activeCues[j].text);
+          String(t.activeCues[j].text || "").split(/\r?\n/).forEach((ln) => {
+            const clean = ln.trim();
+            if (clean) lines.push(clean);
+          });
         }
       }
     }
-    el.innerHTML = parts.length
-      ? parts.map((p) => `<span>${p.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>`).join("<br>")
+    el.innerHTML = lines.length
+      ? lines.map((ln) => `<span>${formatSubLine(ln)}</span>`).join("<br>")
       : "";
   }
 
@@ -3029,11 +3046,14 @@
     if (state.subUrl) URL.revokeObjectURL(state.subUrl);
     state.subUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
     Array.from(video.querySelectorAll("track")).forEach((t) => t.remove());
+    if ($("subOverlay")) $("subOverlay").innerHTML = "";
     const track = document.createElement("track");
     track.kind = "subtitles"; track.label = name; track.srclang = "en"; track.default = true; track.src = state.subUrl;
+    track.addEventListener("load", updateSubOverlay);
     video.appendChild(track);
     const tt = video.textTracks[video.textTracks.length - 1];
     if (tt) { tt.mode = "hidden"; tt.addEventListener("cuechange", updateSubOverlay); }
+    setTimeout(updateSubOverlay, 60);
     showToast(`Subtitles loaded: ${name}`);
   }
 
