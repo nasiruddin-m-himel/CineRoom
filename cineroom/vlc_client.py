@@ -1,4 +1,4 @@
-"""Local VLC HTTP interface launcher and controller."""
+"""Local VLC HTTP interface launcher, stream parser, and track controller."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
@@ -31,6 +31,46 @@ class VlcStatus:
     length: int = 0
     rate: float = 1.0
     filename: str = ""
+    audio_tracks: list[dict[str, Any]] = field(default_factory=list)
+    subtitle_tracks: list[dict[str, Any]] = field(default_factory=list)
+
+
+def parse_vlc_streams(info: object) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract sorted Audio and Subtitle stream tracks from VLC status.json information."""
+    audio: list[dict[str, Any]] = []
+    subs: list[dict[str, Any]] = []
+    if not isinstance(info, dict):
+        return audio, subs
+    cat = info.get("category")
+    if not isinstance(cat, dict):
+        return audio, subs
+
+    streams: list[tuple[int, dict[str, Any]]] = []
+    for key, val in cat.items():
+        if not isinstance(key, str) or not key.startswith("Stream ") or not isinstance(val, dict):
+            continue
+        try:
+            sid = int(key.split(" ", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        streams.append((sid, val))
+    streams.sort(key=lambda item: item[0])
+
+    for sid, val in streams:
+        stype = str(val.get("Type", "")).strip().lower()
+        if stype not in {"audio", "subtitle"}:
+            continue
+        lang = str(val.get("Language", "") or "").strip()
+        desc = str(val.get("Description", "") or "").strip()
+        codec = str(val.get("Codec", "") or "").strip()
+        parts = [p for p in (desc, lang, codec) if p]
+        label = " • ".join(parts) if parts else f"Track {sid}"
+        entry = {"id": sid, "label": label, "lang": lang.lower()}
+        if stype == "audio":
+            audio.append(entry)
+        else:
+            subs.append(entry)
+    return audio, subs
 
 
 def find_vlc_executable(custom_path: str = "") -> str | None:
@@ -180,7 +220,18 @@ class VlcClient:
                 meta = cat.get("meta")
                 if isinstance(meta, dict):
                     filename = str(meta.get("filename") or "")
-        return VlcStatus(connected=True, state=state, pos=pos, length=length, rate=rate, filename=filename)
+
+        audio_tracks, subtitle_tracks = parse_vlc_streams(info)
+        return VlcStatus(
+            connected=True,
+            state=state,
+            pos=pos,
+            length=length,
+            rate=rate,
+            filename=filename,
+            audio_tracks=audio_tracks,
+            subtitle_tracks=subtitle_tracks,
+        )
 
     def force_pause(self) -> bool:
         return self._request("?command=pl_forcepause", timeout=1.5) is not None
@@ -199,6 +250,14 @@ class VlcClient:
     def set_rate(self, rate: float) -> bool:
         clamped = min(2.0, max(0.5, float(rate)))
         return self._request(f"?command=rate&val={clamped:.2f}", timeout=1.5) is not None
+
+    def set_audio_track(self, stream_id: int) -> bool:
+        """Select VLC audio stream ID."""
+        return self._request(f"?command=audio_track&val={int(stream_id)}", timeout=1.5) is not None
+
+    def set_subtitle_track(self, stream_id: int) -> bool:
+        """Select VLC subtitle stream ID (-1 disables subtitles)."""
+        return self._request(f"?command=subtitle_track&val={int(stream_id)}", timeout=1.5) is not None
 
     def load_file(self, movie_path: str) -> bool:
         uri = quote(Path(movie_path).resolve().as_uri(), safe="")
