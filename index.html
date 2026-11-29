@@ -116,6 +116,11 @@
     transition: box-shadow 0.8s ease; flex-shrink: 0;
   }
   .player-shell.no-glow { box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
+  #playerShell:fullscreen,
+  #playerShell:-webkit-full-screen {
+    width: 100vw; height: 100vh; max-height: none; aspect-ratio: auto;
+    border-radius: 0; border: none;
+  }
 
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   video::cue {
@@ -189,7 +194,7 @@
 
   /* Low-Opacity Fullscreen Quick Chat + Facebook-Live Reaction Slider */
   .fs-hud {
-    position: absolute; bottom: 56px; left: 14px; right: 14px; z-index: 10;
+    position: absolute; bottom: 64px; left: 14px; right: 14px; z-index: 10;
     display: none; align-items: center; justify-content: space-between; gap: 10px;
     flex-wrap: wrap; opacity: 0.28; transition: opacity 0.25s ease;
     pointer-events: auto;
@@ -197,6 +202,19 @@
   #playerShell:fullscreen .fs-hud,
   #playerShell:-webkit-full-screen .fs-hud { display: flex; }
   .fs-hud:hover, .fs-hud:focus-within, .fs-hud.active { opacity: 0.94; }
+
+  .fs-corner-btn {
+    position: absolute; bottom: 58px; right: 14px; z-index: 9;
+    background: rgba(12, 15, 25, 0.72); border: 1px solid rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(8px); color: #f8fafc;
+    border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 700;
+    cursor: pointer; opacity: 0; transition: opacity 0.2s ease, transform 0.15s ease;
+  }
+  #playerShell:hover .fs-corner-btn { opacity: 0.85; }
+  .fs-corner-btn:hover { opacity: 1 !important; transform: scale(1.06); }
+  #playerShell:fullscreen .fs-corner-btn,
+  #playerShell:-webkit-full-screen .fs-corner-btn,
+  #dropOverlay:not(.hidden) ~ .fs-corner-btn { display: none !important; }
 
   .fs-chat-pill {
     display: flex; align-items: center; gap: 6px;
@@ -449,7 +467,7 @@
   <main id="workspace" class="workspace">
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
-        <video id="video" controls playsinline preload="metadata"></video>
+        <video id="video" controls playsinline preload="metadata" controlsList="nofullscreen"></video>
 
         <div id="dropOverlay" class="drop-overlay">
           <div class="drop-icon">🍿</div>
@@ -465,6 +483,7 @@
         <div id="pauseBadge" class="pause-badge">⏸️ Paused</div>
         <div id="fsChatStack" class="fs-chat-stack"></div>
         <div id="playerToast" class="player-toast"></div>
+        <button id="btnFsCorner" class="fs-corner-btn" type="button" title="Cinema Fullscreen with live chat & reactions (F)">⛶ Fullscreen</button>
 
         <!-- Low-opacity Fullscreen Quick Chat + Facebook-Live Reaction Slider -->
         <div id="fsHud" class="fs-hud">
@@ -482,6 +501,7 @@
             <button class="fs-react-btn" type="button" data-emoji="👏">👏</button>
             <button class="fs-react-btn" type="button" data-emoji="🐢">🐢</button>
           </div>
+          <button id="btnFsExit" class="btn btn-sm" type="button" title="Exit Fullscreen (Esc)" style="border-radius:999px; background:rgba(12,15,25,0.72); border:1px solid rgba(255,255,255,0.16); backdrop-filter:blur(10px);">✕</button>
         </div>
 
         <div id="countdownOverlay" class="countdown-overlay">
@@ -571,7 +591,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.1</div>
     </section>
 
     <aside class="sidebar">
@@ -689,7 +709,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.6.0";
+  const SITE_VERSION = "v2.6.1";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -3284,9 +3304,20 @@
   });
 
   $("btnTheater").addEventListener("click", () => $("workspace").classList.toggle("theater"));
-  $("btnFullscreen").addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else playerShell.requestFullscreen().catch(() => showToast("Fullscreen blocked by browser"));
+  const toggleCinemaFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      const req = playerShell.requestFullscreen || playerShell.webkitRequestFullscreen;
+      if (req) req.call(playerShell).catch(() => showToast("Fullscreen blocked by browser"));
+    }
+  };
+  $("btnFullscreen").addEventListener("click", toggleCinemaFullscreen);
+  $("btnFsCorner").addEventListener("click", toggleCinemaFullscreen);
+  $("btnFsExit").addEventListener("click", toggleCinemaFullscreen);
+  video.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    if (state.movieUrl) toggleCinemaFullscreen();
   });
   $("btnGlow").addEventListener("click", () => {
     state.glowOn = !state.glowOn; playerShell.classList.toggle("no-glow", !state.glowOn);
@@ -3345,13 +3376,18 @@
   };
   playerShell.addEventListener("mousemove", wakeFsHud);
   playerShell.addEventListener("touchstart", wakeFsHud, { passive: true });
+  document.addEventListener("fullscreenchange", () => {
+    const isCinemaFs = document.fullscreenElement === playerShell;
+    $("btnFullscreen").textContent = isCinemaFs ? "⛶ Exit Fullscreen" : "⛶ Fullscreen";
+    if (isCinemaFs) wakeFsHud();
+  });
 
   document.addEventListener("keydown", (e) => {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     if (e.code === "Space" && state.movieUrl) { e.preventDefault(); video.paused ? video.play().catch(() => {}) : video.pause(); }
     else if (e.key === "ArrowRight" && state.movieUrl) video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
     else if (e.key === "ArrowLeft" && state.movieUrl) video.currentTime = Math.max(0, video.currentTime - 5);
-    else if (e.key.toLowerCase() === "f" && state.movieUrl) document.fullscreenElement ? document.exitFullscreen() : playerShell.requestFullscreen().catch(() => {});
+    else if (e.key.toLowerCase() === "f" && state.movieUrl) toggleCinemaFullscreen();
     else if (e.key.toLowerCase() === "m") video.muted = !video.muted;
     else if (e.key.toLowerCase() === "t") $("workspace").classList.toggle("theater");
   });
