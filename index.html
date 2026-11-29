@@ -515,6 +515,15 @@
         </div>
       </div>
 
+      <!-- Direct Cloudflare / HTTP Stream URL Bar -->
+      <div id="urlBar" class="p2p-banner" style="border-color: rgba(139,92,246,0.45);">
+        <input id="inpStreamUrl" class="input" style="flex:1; min-width:200px;" placeholder="Paste https://....trycloudflare.com/... link from CineRoom-Host.exe" />
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btnLoadStreamUrl" class="btn btn-sm btn-violet">🌐 Load for Everyone</button>
+          <button id="btnClearStreamUrl" class="btn btn-sm">✖</button>
+        </div>
+      </div>
+
       <div id="warnBanner" class="warn-banner"></div>
 
       <div id="tracksBar" class="tracks-bar">
@@ -534,7 +543,8 @@
       <div class="control-bar">
         <div class="ctrl-group">
           <button id="btnPick" class="btn btn-primary btn-sm">📂 Movie</button>
-          <button id="btnHostStream" class="btn btn-violet btn-sm" title="Stream your local movie directly to friends' RAM in original quality (not screen share)">📡 Host Stream</button>
+          <button id="btnStreamUrlToggle" class="btn btn-violet btn-sm" title="Paste a Cloudflare stream URL from CineRoom-Host.exe (works through any router/CGNAT!)">🌐 Stream URL</button>
+          <button id="btnHostStream" class="btn btn-sm" title="Browser-to-browser P2P RAM stream">📡 P2P Host</button>
           <button id="btnSub" class="btn btn-sm">💬 +Sub</button>
           <button id="btnReady" class="btn btn-sm">✓ Ready</button>
           <button id="btnCountdown" class="btn btn-sm">⏱️ 3-2-1</button>
@@ -561,7 +571,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.5.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.0</div>
     </section>
 
     <aside class="sidebar">
@@ -679,9 +689,9 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.5.0";
+  const SITE_VERSION = "v2.6.0";
   const verEl = document.getElementById("siteVersion");
-  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Multi-Relay P2P + Encrypted RAM Stream`;
+  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
   const encUtf8 = (s) => new TextEncoder().encode(s);
   const decUtf8 = (b) => new TextDecoder().decode(b);
@@ -1001,11 +1011,13 @@
     secrets: null,
     brokerLabel: "",
 
-    sourceType: "none", // none | local | p2p_stream
+    sourceType: "none", // none | local | p2p_stream | direct_url
     localFile: null,
     loadedSub: null, // { name, text }
     movieName: "",
     movieUrl: null,
+    activeStreamUrl: "",
+    activeStreamName: "",
     subUrl: null,
     audioOptions: [], // [{ index, label, lang }]
     subOptions: [],   // [{ index, label, lang, text, trackNum, codec, extracted }]
@@ -1199,6 +1211,18 @@
       }
     } catch {}
 
+    if (state.sourceType === "direct_url" && state.activeStreamUrl) {
+      const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
+      const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
+      return {
+        source: "direct_url",
+        loadedPct: pct,
+        downSpeed: 0,
+        upSpeed: 0,
+        ramMB: 0,
+        bufferSec: Number(bufferAhead.toFixed(1)),
+      };
+    }
     if (state.sourceType === "p2p_stream" && state.streamInfo) {
       const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
       const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
@@ -1775,6 +1799,18 @@
       return;
     }
 
+    if (state.sourceType === "direct_url" && state.activeStreamUrl) {
+      const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
+      const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
+      return {
+        source: "direct_url",
+        loadedPct: pct,
+        downSpeed: 0,
+        upSpeed: 0,
+        ramMB: 0,
+        bufferSec: Number(bufferAhead.toFixed(1)),
+      };
+    }
     if (state.sourceType === "p2p_stream" && state.streamInfo) {
       const ds = fmtSpeed(calcRateBps(state.streamBytesWindow));
       const ram = (state.ramCacheBytes / (1024 * 1024)).toFixed(1);
@@ -1898,6 +1934,8 @@
         size: state.localFile.size,
         mime: guessMime(state.localFile.name),
       } : null,
+      activeStreamUrl: state.activeStreamUrl || "",
+      activeStreamName: state.activeStreamName || "",
       sent_at: Date.now() / 1000,
     };
   }
@@ -2133,6 +2171,14 @@
       return;
     }
 
+    if (type === "direct_stream" && msg.url) {
+      if (msg.url !== state.activeStreamUrl) {
+        addChat("sys", "", `🌐 ${peer.name} loaded Direct Stream: ${msg.name || "Movie"}`);
+        loadDirectStreamUrl(msg.url, { name: msg.name || "", broadcast: false });
+      }
+      return;
+    }
+
     /* Direct WebRTC Signaling */
     if (type === "rtc_offer" && msg.target === clientId) {
       handleHostRtcOffer(msg).catch((err) => addChat("sys", "", `⚠️ Host RTC error: ${err && err.message ? err.message : err}`));
@@ -2206,6 +2252,10 @@
     }
     if (type === "heartbeat") {
       updatePeerFields(peer, msg);
+      if (msg.activeStreamUrl && !state.movieUrl && msg.activeStreamUrl !== state.activeStreamUrl) {
+        addChat("sys", "", `🌐 Syncing active Direct Stream from ${peer.name}...`);
+        loadDirectStreamUrl(msg.activeStreamUrl, { name: msg.activeStreamName || "", broadcast: false });
+      }
       maybeCorrectDrift(msg, peer);
       updateHeaderUI(); renderMembers(); updateP2PBanner(); checkDurationMismatch(); checkSlowPeerBlame();
     }
@@ -2819,10 +2869,79 @@
     }
   }
 
+  function loadDirectStreamUrl(url, { name = "", broadcast = true } = {}) {
+    const clean = (url || "").trim();
+    if (!/^https?:\/\//i.test(clean)) {
+      showToast("Please paste a valid https:// stream URL from CineRoom-Host.exe");
+      return;
+    }
+    if (state.isHosting) stopHostingMovie();
+    stopViewerStream(false);
+    state.activeStreamUrl = "";
+    state.activeStreamName = "";
+    video.removeAttribute("crossOrigin");
+    if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
+
+    let derivedName = name;
+    if (!derivedName) {
+      try {
+        const u = new URL(clean);
+        derivedName = decodeURIComponent(u.pathname.split("/").pop() || "") || "Direct Stream";
+      } catch {
+        derivedName = "Direct Stream";
+      }
+    }
+
+    state.localFile = null;
+    state.sourceType = "direct_url";
+    state.activeStreamUrl = clean;
+    state.activeStreamName = derivedName;
+    state.movieName = derivedName;
+    state.movieUrl = clean;
+    $("inpStreamUrl").value = clean;
+    $("urlBar").classList.remove("show");
+
+    video.crossOrigin = "anonymous";
+    video.src = clean;
+    video.pause();
+    dropOverlay.classList.add("hidden");
+    showToast(`🌐 Streaming "${derivedName}" (Original Quality)!`);
+    addChat("sys", "", `🌐 Loaded Direct Stream: ${derivedName}`);
+    refreshTrackSelectors();
+
+    // Auto-fetch optional subtitle hosted alongside the stream URL (sub.vtt)
+    const slashIdx = clean.lastIndexOf("/");
+    if (slashIdx > 8) {
+      const subUrl = clean.slice(0, slashIdx + 1) + "sub.vtt";
+      fetch(subUrl).then((r) => (r.ok ? r.text() : null)).then((txt) => {
+        if (txt && txt.startsWith("WEBVTT")) {
+          addOrUpdateSubOption({ label: "Host Subtitles", lang: "", text: txt, select: true, broadcast: false });
+        }
+      }).catch(() => {});
+    }
+
+    if (derivedName.toLowerCase().endsWith(".mkv")) {
+      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original MKV quality. If a browser has no sound on Dolby AC3/DTS audio, Windows users can also open the URL in VLC or use MP4.`;
+      warnBanner.classList.add("show");
+    } else warnBanner.classList.remove("show");
+
+    video.onloadedmetadata = () => {
+      if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
+      renderMembers(); checkDurationMismatch(); updateRadarUI();
+    };
+
+    if (broadcast && state.connected) {
+      sendEvent("direct_stream", { url: clean, name: derivedName, sent_at: Date.now() / 1000 });
+    }
+  }
+
   function loadMovieFile(file) {
     if (!file) return;
     if (state.isHosting) stopHostingMovie();
     stopViewerStream(false);
+    state.activeStreamUrl = "";
+    state.activeStreamName = "";
+    video.removeAttribute("crossOrigin");
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
     state.localFile = file;
     state.sourceType = "local";
@@ -2980,6 +3099,7 @@
       meta.className = "radar-meta";
       const srcTxt = u.source === "p2p_host" ? `📡 Hosting File (100%) • ↑ ${fmtSpeed(u.upSpeed)}`
         : u.source === "local" ? "💾 Local File (100%)"
+        : u.source === "direct_url" ? "🌐 Direct Stream (Original Quality)"
         : u.source === "p2p_stream" ? `🧠 RAM Stream (${u.ramMB || 0} MB cached) • ↓ ${fmtSpeed(u.downSpeed)}`
         : "No movie loaded";
       const netTxt = [
@@ -3020,7 +3140,7 @@
 
       const sub = document.createElement("div");
       sub.className = "member-sub";
-      const icon = platform === "vlc" ? "🖥️ VLC" : source === "p2p_stream" ? "🧠 RAM Stream" : "🌐 Web";
+      const icon = platform === "vlc" ? "🖥️ VLC" : source === "direct_url" ? "🌐 Stream" : source === "p2p_stream" ? "🧠 RAM Stream" : "🌐 Web";
       const st = mState === "playing" ? `▶ ${fmtTime(pos)}` : mState === "paused" ? `⏸ ${fmtTime(pos)}` : "No movie";
       const ping = pingMs != null ? ` • ${Math.round(pingMs)}ms` : "";
       sub.textContent = `${icon} • ${st}${ping}`;
@@ -3095,6 +3215,12 @@
   $("btnResumeAnyway").addEventListener("click", () => hideBlamePopup(true));
 
   $("btnHostStream").addEventListener("click", startHostingMovie);
+  $("btnStreamUrlToggle").addEventListener("click", () => {
+    $("urlBar").classList.toggle("show");
+    if ($("urlBar").classList.contains("show")) $("inpStreamUrl").focus();
+  });
+  $("btnLoadStreamUrl").addEventListener("click", () => loadDirectStreamUrl($("inpStreamUrl").value, { broadcast: true }));
+  $("btnClearStreamUrl").addEventListener("click", () => { $("inpStreamUrl").value = ""; $("urlBar").classList.remove("show"); });
   $("btnStopStream").addEventListener("click", () => { stopViewerStream(true); showToast("Disconnected from stream"); });
   $("selAudio").addEventListener("change", (e) => applyLocalAudioIndex(parseInt(e.target.value, 10) || 0, true));
   $("selSub").addEventListener("change", (e) => applyLocalSubIndex(parseInt(e.target.value, 10), true));
