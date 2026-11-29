@@ -69,6 +69,7 @@ class SyncEngine:
         self._movie_offset_sec = 0.0
         self._ready = False
         self._sync_badge = "Waiting"
+        self.sync_tracks = True
 
     def _push_ui(self, kind: str, **payload: Any) -> None:
         if self.ui_queue is not None:
@@ -352,6 +353,8 @@ class SyncEngine:
                 elif etype == "heartbeat":
                     self._update_peer_fields(peer, msg)
                     self._maybe_correct_drift(peer, msg, now_mono, now_wall)
+                elif etype == "track_change":
+                    self._apply_remote_track_change(sender_name, msg, ui_logs)
 
         for tag, txt in ui_logs:
             self._push_ui("log", tag=tag, text=txt)
@@ -537,3 +540,103 @@ class SyncEngine:
             self._push_ui("log", tag="reaction", text=f"You reacted {emoji}")
             return True
         return False
+
+    def select_audio_track(self, index: int, broadcast: bool = True) -> bool:
+        """Switch VLC audio track by 0-based index and optionally broadcast to room."""
+        cur = self.vlc.get_status()
+        with self._lock:
+            self._local_status = cur
+            tracks = cur.audio_tracks
+            if not cur.connected or index < 0 or index >= len(tracks):
+                return False
+            chosen = tracks[index]
+        if not self.vlc.set_audio_track(int(chosen["id"])):
+            return False
+        if broadcast and self.sync_tracks and self.transport.connected:
+            self.transport.send("track_change", {
+                "kind": "audio",
+                "index": index,
+                "label": chosen["label"],
+                "lang": chosen.get("lang", ""),
+                "disabled": False,
+            })
+        return True
+
+    def select_subtitle_track(self, index: int | None, broadcast: bool = True) -> bool:
+        """Switch VLC subtitle track by 0-based index (None disables) and optionally broadcast."""
+        cur = self.vlc.get_status()
+        with self._lock:
+            self._local_status = cur
+            if not cur.connected:
+                return False
+            if index is None or index < 0:
+                if not self.vlc.set_subtitle_track(-1):
+                    return False
+                if broadcast and self.sync_tracks and self.transport.connected:
+                    self.transport.send("track_change", {
+                        "kind": "subtitle",
+                        "index": -1,
+                        "label": "Off",
+                        "lang": "",
+                        "disabled": True,
+                    })
+                return True
+            tracks = cur.subtitle_tracks
+            if index >= len(tracks):
+                return False
+            chosen = tracks[index]
+        if not self.vlc.set_subtitle_track(int(chosen["id"])):
+            return False
+        if broadcast and self.sync_tracks and self.transport.connected:
+            self.transport.send("track_change", {
+                "kind": "subtitle",
+                "index": index,
+                "label": chosen["label"],
+                "lang": chosen.get("lang", ""),
+                "disabled": False,
+            })
+        return True
+
+    @staticmethod
+    def _match_track(tracks: list[dict[str, Any]], msg: dict[str, Any]) -> dict[str, Any] | None:
+        if not tracks:
+            return None
+        lang = str(msg.get("lang", "") or "").strip().lower()
+        label = str(msg.get("label", "") or "").strip().lower()
+        for t in tracks:
+            t_lang = str(t.get("lang", "") or "").lower()
+            t_lbl = str(t.get("label", "") or "").lower()
+            if lang and t_lang and (t_lang == lang or t_lang.startswith(lang[:2]) or lang.startswith(t_lang[:2])):
+                return t
+            if label and t_lbl == label:
+                return t
+        try:
+            idx = int(msg.get("index", -1))
+        except (TypeError, ValueError):
+            idx = -1
+        if 0 <= idx < len(tracks):
+            return tracks[idx]
+        return None
+
+    def _apply_remote_track_change(self, sender_name: str, msg: dict[str, Any], ui_logs: list[tuple[str, str]]) -> None:
+        if not self.sync_tracks:
+            return
+        cur = self.vlc.get_status()
+        self._local_status = cur
+        if not cur.connected:
+            return
+        kind = str(msg.get("kind", ""))
+        if kind == "audio":
+            match = self._match_track(cur.audio_tracks, msg)
+            if match is not None:
+                self.vlc.set_audio_track(int(match["id"]))
+                ui_logs.append(("system", f"🔊 {sender_name} switched audio to {match['label']}"))
+        elif kind == "subtitle":
+            if bool(msg.get("disabled", False)):
+                self.vlc.set_subtitle_track(-1)
+                ui_logs.append(("system", f"💬 {sender_name} turned subtitles Off"))
+                return
+            match = self._match_track(cur.subtitle_tracks, msg)
+            if match is not None:
+                self.vlc.set_subtitle_track(int(match["id"]))
+                ui_logs.append(("system", f"💬 {sender_name} switched subtitles to {match['label']}"))
