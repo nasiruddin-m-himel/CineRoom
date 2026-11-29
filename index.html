@@ -17,6 +17,7 @@
     --green: #2ed573;
     --amber: #f59e0b;
     --red: #ef4444;
+    --cyan: #38bdf8;
     --glow: rgba(255, 94, 126, 0.25);
     --sub-size: 22px;
   }
@@ -31,17 +32,11 @@
     overflow-x: hidden;
   }
 
-  /* Custom subtle scrollbars */
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
 
-  .app {
-    display: flex;
-    flex-direction: column;
-    min-height: 100vh;
-    height: 100vh;
-  }
+  .app { display: flex; flex-direction: column; min-height: 100vh; height: 100vh; }
 
   /* Top Bar */
   .topbar {
@@ -50,65 +45,31 @@
     justify-content: space-between;
     gap: 10px;
     padding: 10px 16px;
-    background: rgba(19, 23, 36, 0.9);
+    background: rgba(19, 23, 36, 0.92);
     border-bottom: 1px solid var(--border);
     backdrop-filter: blur(12px);
     z-index: 20;
     flex-wrap: wrap;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
+  .brand { display: flex; align-items: center; gap: 10px; }
   .logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
+    width: 32px; height: 32px; border-radius: 10px;
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    display: grid;
-    place-items: center;
-    font-size: 16px;
+    display: grid; place-items: center; font-size: 16px;
     box-shadow: 0 4px 16px rgba(255, 94, 126, 0.35);
     flex-shrink: 0;
   }
-  .brand h1 {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-  }
-  .brand small {
-    display: block;
-    font-size: 11px;
-    color: var(--muted);
-    font-weight: 500;
-  }
+  .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 500; }
 
-  .top-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
+  .top-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
   .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    color: var(--muted);
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
   }
-  .pill .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--muted);
-  }
+  .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .pill.online { color: var(--green); border-color: rgba(46, 213, 115, 0.3); }
   .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
   .pill.waiting { color: var(--amber); border-color: rgba(245, 158, 11, 0.3); }
@@ -116,147 +77,76 @@
 
   /* Buttons */
   .btn {
-    border: 1px solid var(--border);
-    background: var(--panel-2);
-    color: var(--text);
-    padding: 7px 12px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+    padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    gap: 6px; transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
     user-select: none;
   }
   .btn:hover { background: #242c45; border-color: rgba(255,255,255,0.16); }
   .btn:active { transform: scale(0.97); }
   .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .btn-primary {
-    background: linear-gradient(135deg, var(--accent), #ff3d68);
-    border: none;
-    color: #fff;
+    background: linear-gradient(135deg, var(--accent), #ff3d68); border: none; color: #fff;
     box-shadow: 0 4px 14px rgba(255, 94, 126, 0.3);
   }
   .btn-primary:hover { background: linear-gradient(135deg, #ff708d, #ff4b73); }
-  .btn-violet {
-    background: linear-gradient(135deg, var(--accent-2), #6d28d9);
-    border: none;
-    color: #fff;
-  }
+  .btn-violet { background: linear-gradient(135deg, var(--accent-2), #6d28d9); border: none; color: #fff; }
   .btn-violet:hover { filter: brightness(1.08); }
-  .btn-green {
-    background: rgba(46, 213, 115, 0.16);
-    border-color: rgba(46, 213, 115, 0.4);
-    color: var(--green);
-  }
+  .btn-cyan { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc; }
+  .btn-green { background: rgba(46, 213, 115, 0.16); border-color: rgba(46, 213, 115, 0.4); color: var(--green); }
+  .btn-amber { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
   .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 7px; }
-  .btn-icon { padding: 6px 9px; font-size: 14px; }
 
   /* Main Layout */
   .workspace {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 340px;
-    min-height: 0;
-    overflow: hidden;
+    flex: 1; display: grid; grid-template-columns: 1fr 345px; min-height: 0; overflow: hidden;
   }
-  .workspace.theater {
-    grid-template-columns: 1fr 0px;
-  }
-  .workspace.theater .sidebar {
-    display: none;
-  }
+  .workspace.theater { grid-template-columns: 1fr 0px; }
+  .workspace.theater .sidebar { display: none; }
 
-  /* Stage (Left) */
   .stage-col {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 14px;
-    gap: 10px;
-    overflow-y: auto;
+    display: flex; flex-direction: column; min-height: 0; padding: 14px; gap: 10px; overflow-y: auto;
   }
 
   .player-shell {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    max-height: 68vh;
-    background: #000;
-    border-radius: 16px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    box-shadow: 0 0 60px var(--glow);
-    transition: box-shadow 0.8s ease;
-    flex-shrink: 0;
+    position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 66vh;
+    background: #000; border-radius: 16px; overflow: hidden;
+    border: 1px solid var(--border); box-shadow: 0 0 60px var(--glow);
+    transition: box-shadow 0.8s ease; flex-shrink: 0;
   }
   .player-shell.no-glow { box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
 
-  video {
-    width: 100%;
-    height: 100%;
-    display: block;
-    background: #000;
-    object-fit: contain;
-  }
+  video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
   video::cue {
-    font-size: var(--sub-size);
-    background: rgba(0, 0, 0, 0.65);
-    color: #fff;
+    font-size: var(--sub-size); background: rgba(0, 0, 0, 0.65); color: #fff;
     text-shadow: 0 2px 4px rgba(0,0,0,0.9);
   }
 
-  /* Drop overlay when no movie loaded */
+  /* Drop overlay */
   .drop-overlay {
-    position: absolute;
-    inset: 0;
+    position: absolute; inset: 0;
     background: radial-gradient(circle at center, rgba(26, 32, 51, 0.92), rgba(10, 12, 19, 0.97));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 24px;
-    gap: 12px;
-    z-index: 5;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 22px; gap: 11px; z-index: 5;
   }
   .drop-overlay.hidden { display: none; }
-  .drop-overlay.dragover {
-    outline: 3px dashed var(--accent);
-    outline-offset: -12px;
-    background: rgba(255, 94, 126, 0.12);
-  }
-  .drop-icon { font-size: 42px; }
+  .drop-overlay.dragover { outline: 3px dashed var(--accent); outline-offset: -12px; background: rgba(255, 94, 126, 0.12); }
+  .drop-icon { font-size: 40px; }
   .drop-overlay h2 { font-size: 19px; font-weight: 700; }
-  .drop-overlay p { font-size: 13px; color: var(--muted); max-width: 400px; line-height: 1.45; }
+  .drop-overlay p { font-size: 13px; color: var(--muted); max-width: 440px; line-height: 1.45; }
 
-  /* Floating Emoji Reactions Layer */
-  .reaction-layer {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-    z-index: 8;
-  }
+  /* Floating Emoji Reactions */
+  .reaction-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 8; }
   .float-emoji {
-    position: absolute;
-    bottom: 18px;
-    font-size: 34px;
+    position: absolute; bottom: 18px; font-size: 34px;
     filter: drop-shadow(0 4px 10px rgba(0,0,0,0.65));
     animation: floatUp 2.6s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
     will-change: transform, opacity;
   }
   .float-emoji span {
-    display: block;
-    font-size: 11px;
-    font-weight: 700;
-    text-align: center;
-    color: #fff;
-    text-shadow: 0 1px 4px #000;
-    margin-top: -4px;
+    display: block; font-size: 11px; font-weight: 700; text-align: center;
+    color: #fff; text-shadow: 0 1px 4px #000; margin-top: -4px;
   }
   @keyframes floatUp {
     0%   { transform: translateY(0) scale(0.6); opacity: 0; }
@@ -267,341 +157,234 @@
 
   /* 3-2-1 Countdown Overlay */
   .countdown-overlay {
-    position: absolute;
-    inset: 0;
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    background: rgba(10, 12, 19, 0.72);
-    backdrop-filter: blur(6px);
-    z-index: 12;
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(10, 12, 19, 0.72); backdrop-filter: blur(6px); z-index: 12;
   }
   .countdown-overlay.active { display: flex; }
   .countdown-num {
-    font-size: 92px;
-    font-weight: 900;
+    font-size: 92px; font-weight: 900;
     background: linear-gradient(135deg, #fff, var(--accent));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     animation: popIn 0.85s ease infinite;
   }
-  .countdown-sub {
-    font-size: 14px;
-    color: var(--text);
-    margin-top: 4px;
-    font-weight: 600;
-  }
-  @keyframes popIn {
-    0% { transform: scale(0.5); opacity: 0.2; }
-    40% { transform: scale(1.1); opacity: 1; }
-    100% { transform: scale(1); opacity: 0.9; }
-  }
+  .countdown-sub { font-size: 14px; color: var(--text); margin-top: 4px; font-weight: 600; }
+  @keyframes popIn { 0% { transform: scale(0.5); opacity: 0.2; } 40% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1); opacity: 0.9; } }
 
-  /* Toast Banner inside player */
+  /* Creative Slow-Internet / Buffering Blame Popup over Video */
+  .blame-overlay {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(10, 12, 19, 0.74); backdrop-filter: blur(7px); z-index: 11; padding: 16px;
+  }
+  .blame-overlay.active { display: flex; }
+  .blame-card {
+    background: linear-gradient(180deg, #1b2136, #131724);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 18px; padding: 20px 22px; max-width: 400px; width: 100%;
+    text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .blame-anim { font-size: 42px; animation: turtleWiggle 1.2s ease-in-out infinite; }
+  @keyframes turtleWiggle { 0%,100% { transform: translateX(-4px) rotate(-4deg); } 50% { transform: translateX(4px) rotate(4deg); } }
+  .blame-card h3 { font-size: 17px; font-weight: 800; color: #fde68a; }
+  .blame-card p { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .progress-track {
+    width: 100%; height: 8px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--amber), var(--accent));
+    transition: width 0.35s ease;
+  }
+  .progress-fill.fast { background: linear-gradient(90deg, #10b981, var(--green)); }
+  .progress-fill.slow { background: linear-gradient(90deg, var(--red), var(--amber)); }
+
+  /* Toast Banner */
   .player-toast {
-    position: absolute;
-    top: 14px;
-    left: 50%;
-    transform: translateX(-50%) translateY(-10px);
-    background: rgba(15, 19, 32, 0.86);
-    border: 1px solid rgba(255,255,255,0.14);
-    color: #fff;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 600;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease, transform 0.2s ease;
-    z-index: 10;
-    white-space: nowrap;
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%) translateY(-10px);
+    background: rgba(15, 19, 32, 0.88); border: 1px solid rgba(255,255,255,0.14); color: #fff;
+    padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 10; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
   }
-  .player-toast.show {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
+  .player-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  /* Controls Strip under video */
+  /* Torrent Drawer Strip */
+  .torrent-bar {
+    display: none; flex-direction: column; gap: 8px;
+    background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(19, 23, 36, 0.98));
+    border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 14px; padding: 11px 13px;
+  }
+  .torrent-bar.open { display: flex; }
+  .torrent-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .torrent-stats {
+    display: none; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 12px; color: #c4b5fd; flex-wrap: wrap;
+    background: rgba(10, 12, 19, 0.45); padding: 7px 10px; border-radius: 9px;
+  }
+  .torrent-stats.show { display: flex; }
+
+  /* Controls Strip */
   .control-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 10px 12px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 9px 12px;
   }
-  .ctrl-group {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
   .react-strip {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 8px 12px;
-    justify-content: space-between;
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 8px 12px; justify-content: space-between;
   }
   .react-buttons { display: flex; gap: 4px; flex-wrap: wrap; }
   .react-btn {
-    background: var(--panel-2);
-    border: 1px solid transparent;
-    border-radius: 9px;
-    padding: 5px 9px;
-    font-size: 16px;
-    cursor: pointer;
+    background: var(--panel-2); border: 1px solid transparent; border-radius: 9px;
+    padding: 5px 9px; font-size: 16px; cursor: pointer;
     transition: transform 0.12s, background 0.15s;
   }
   .react-btn:hover { background: #262f49; transform: translateY(-2px); }
-  .react-btn:active { transform: scale(0.92); }
 
   .warn-banner {
-    display: none;
-    background: rgba(245, 158, 11, 0.14);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-    color: #fcd34d;
-    border-radius: 10px;
-    padding: 8px 12px;
-    font-size: 12px;
-    line-height: 1.4;
+    display: none; background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35); color: #fcd34d;
+    border-radius: 10px; padding: 8px 12px; font-size: 12px; line-height: 1.4;
   }
   .warn-banner.show { display: block; }
 
-  /* Sidebar (Right) */
-  .sidebar {
-    background: var(--panel);
-    border-left: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    border-bottom: 1px solid var(--border);
-    background: rgba(10, 12, 19, 0.35);
-  }
+  /* Sidebar */
+  .sidebar { background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--border); background: rgba(10, 12, 19, 0.35); }
   .tab-btn {
-    background: transparent;
-    border: none;
-    color: var(--muted);
-    padding: 11px 6px;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-    position: relative;
+    background: transparent; border: none; color: var(--muted); padding: 11px 6px;
+    font-size: 12px; font-weight: 700; cursor: pointer; border-bottom: 2px solid transparent;
   }
-  .tab-btn.active {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-    background: rgba(255, 94, 126, 0.06);
-  }
-  .unread-dot {
-    display: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    margin-left: 5px;
-    vertical-align: middle;
-  }
+  .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); background: rgba(255, 94, 126, 0.06); }
+  .unread-dot { display: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 5px; vertical-align: middle; }
   .unread-dot.show { display: inline-block; }
 
-  .tab-pane {
-    display: none;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    padding: 12px;
-    gap: 10px;
-    overflow-y: auto;
-  }
+  .tab-pane { display: none; flex: 1; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; overflow-y: auto; }
   .tab-pane.active { display: flex; }
 
-  /* Inputs */
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .input, select.input {
-    width: 100%;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 9px;
-    padding: 8px 10px;
-    font-size: 13px;
-    outline: none;
+    width: 100%; background: var(--panel-2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 8px 10px; font-size: 13px; outline: none;
   }
   .input:focus { border-color: var(--accent); }
   .input-row { display: flex; gap: 6px; }
 
-  /* Chat */
-  .chat-log {
-    flex: 1;
-    min-height: 160px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-right: 4px;
-  }
-  .msg {
-    font-size: 13px;
-    line-height: 1.4;
-    padding: 7px 10px;
-    border-radius: 10px;
-    background: var(--panel-2);
-    word-break: break-word;
-  }
-  .msg.sys {
-    background: transparent;
-    color: var(--muted);
-    font-size: 11.5px;
-    padding: 2px 4px;
-    text-align: center;
-  }
-  .msg .meta {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-    margin-bottom: 2px;
-  }
+  .chat-log { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .msg { font-size: 13px; line-height: 1.4; padding: 7px 10px; border-radius: 10px; background: var(--panel-2); word-break: break-word; }
+  .msg.sys { background: transparent; color: var(--muted); font-size: 11.5px; padding: 2px 4px; text-align: center; }
+  .msg .meta { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 2px; }
   .msg .author { font-weight: 700; }
   .msg .time { color: var(--muted); font-size: 10px; }
   .chat-form { display: flex; gap: 6px; }
 
-  /* Members list */
   .member-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 9px 10px;
-    border-radius: 11px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 9px 10px; border-radius: 11px; background: var(--panel-2); border: 1px solid var(--border);
   }
+  .member-top { display: flex; align-items: center; gap: 10px; }
   .avatar {
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-weight: 800;
-    font-size: 14px;
-    color: #fff;
-    flex-shrink: 0;
+    width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 800; font-size: 14px; color: #fff; flex-shrink: 0;
   }
   .member-info { flex: 1; min-width: 0; }
   .member-name {
-    font-size: 13px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
   }
-  .member-sub {
-    font-size: 11.5px;
-    color: var(--muted);
-    margin-top: 2px;
-  }
+  .member-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
   .badge {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 6px;
-    border-radius: 99px;
-    background: rgba(255,255,255,0.08);
-    color: var(--muted);
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 99px;
+    background: rgba(255,255,255,0.08); color: var(--muted);
   }
   .badge.ready { background: rgba(46, 213, 115, 0.16); color: var(--green); }
   .badge.host { background: rgba(139, 92, 246, 0.22); color: #c4b5fd; }
+  .badge.slow { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+  .badge.fast { background: rgba(46, 213, 115, 0.16); color: var(--green); }
 
   .card-box {
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 11px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 11px; display: flex; flex-direction: column; gap: 8px;
   }
-  .card-box h3 {
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--muted);
+  .card-box h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .offset-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(5, 7, 12, 0.78); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.12); border-radius: 18px;
+    width: 100%; max-width: 500px; max-height: 85vh; display: flex; flex-direction: column;
+    overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+  }
+  .modal-head h2 { font-size: 16px; font-weight: 800; }
+  .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .modal-foot {
+    padding: 12px 18px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
 
-  .offset-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+  .radar-row {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 11px 12px; display: flex; flex-direction: column; gap: 6px;
   }
+  .radar-row.is-slow { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.07); }
+  .radar-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .radar-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); gap: 8px; flex-wrap: wrap; }
 
-  /* Responsive Mobile / Android Layout */
   @media (max-width: 860px) {
     .app { height: auto; min-height: 100vh; }
-    .workspace {
-      grid-template-columns: 1fr;
-      overflow: visible;
-    }
+    .workspace { grid-template-columns: 1fr; overflow: visible; }
     .stage-col { padding: 10px; overflow: visible; }
     .player-shell { max-height: 46vh; border-radius: 12px; }
-    .sidebar {
-      border-left: none;
-      border-top: 1px solid var(--border);
-      min-height: 380px;
-    }
+    .sidebar { border-left: none; border-top: 1px solid var(--border); min-height: 380px; }
     .brand small { display: none; }
   }
 </style>
 </head>
 <body>
 <div class="app">
-  <!-- Top Bar -->
   <header class="topbar">
     <div class="brand">
       <div class="logo">🎬</div>
       <div>
         <h1>CineRoom</h1>
-        <small>Encrypted Multi-User Watch Party</small>
+        <small>Encrypted Watch Party • Local &amp; Torrent</small>
       </div>
     </div>
     <div class="top-right">
       <span id="connPill" class="pill"><span class="dot"></span><span id="connText">Offline</span></span>
       <span id="syncPill" class="pill">Sync: Waiting</span>
-      <button id="btnTheater" class="btn btn-sm" title="Toggle Theater Mode (T)">🖥️ Theater</button>
+      <button id="btnRadar" class="btn btn-sm btn-cyan" title="See who loaded how much & who has slow internet">📡 Buffer &amp; Speed</button>
+      <button id="btnInviteTop" class="btn btn-sm btn-violet" title="Copy Room Invitation Link">🔗 Invite</button>
+      <button id="btnTheater" class="btn btn-sm" title="Toggle Theater Mode (T)">🖥️</button>
     </div>
   </header>
 
-  <!-- Main Workspace -->
   <main id="workspace" class="workspace">
-    <!-- Video Stage -->
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
         <video id="video" controls playsinline preload="metadata"></video>
 
         <div id="dropOverlay" class="drop-overlay">
           <div class="drop-icon">🍿</div>
-          <h2>Drop your movie here or pick a file</h2>
-          <p>Plays directly from your device (zero upload, zero buffering). Supports <b>.mp4</b>, <b>.mkv</b>, <b>.webm</b>, and external <b>.srt / .vtt</b> subtitles.</p>
+          <h2>Drop a movie, .torrent file, or pick from your device</h2>
+          <p>Play local <b>.mp4 / .mkv / .webm</b> files with zero buffering, OR paste a <b>Magnet / .torrent</b> link to stream together with everyone in the room!</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
-            <button id="btnPickBig" class="btn btn-primary">📂 Choose Movie File</button>
-            <button id="btnSubBig" class="btn">💬 Add Subtitles (.srt)</button>
+            <button id="btnPickBig" class="btn btn-primary">📂 Local Movie</button>
+            <button id="btnTorrentBig" class="btn btn-violet">🧲 Magnet / .torrent</button>
+            <button id="btnSubBig" class="btn">💬 +Subtitles</button>
           </div>
         </div>
 
@@ -612,27 +395,58 @@
           <div id="countdownNum" class="countdown-num">3</div>
           <div id="countdownSub" class="countdown-sub">Starting together...</div>
         </div>
+
+        <div id="blameOverlay" class="blame-overlay">
+          <div class="blame-card">
+            <div class="blame-anim">🐢🍿</div>
+            <h3 id="blameTitle">Hold your popcorn — waiting for Friend!</h3>
+            <p id="blameDesc">Their internet is catching its breath...</p>
+            <div class="progress-track">
+              <div id="blameBar" class="progress-fill slow" style="width: 20%;"></div>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap; justify-content:center;">
+              <button id="btnNudgeSlow" class="btn btn-sm btn-amber">🐢 Send Friendly Nudge</button>
+              <button id="btnResumeAnyway" class="btn btn-sm btn-primary">▶ Resume Anyway</button>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <!-- Warnings (duration mismatch / mkv audio tip) -->
+      <div id="torrentBar" class="torrent-bar">
+        <div class="torrent-row">
+          <input id="inpMagnet" class="input" style="flex:1; min-width:180px;" placeholder="Paste magnet:?xt=urn:btih:... link (syncs to everyone in room!)" />
+          <button id="btnLoadMagnet" class="btn btn-violet btn-sm">🧲 Load for Everyone</button>
+          <button id="btnPickTorrent" class="btn btn-sm">📄 .torrent File</button>
+          <button id="btnSeedLocal" class="btn btn-sm btn-cyan" title="Share your currently loaded local movie file P2P with friends in this room">📡 Share My File P2P</button>
+        </div>
+        <div id="torrentStats" class="torrent-stats">
+          <span id="torrentStatText">🧲 Connecting to WebRTC peers...</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btnStopTorrent" class="btn btn-sm">✖ Stop</button>
+          </div>
+        </div>
+        <div style="font-size:11px; color:var(--muted);">
+          💡 Anyone in the room can paste a magnet link or drop a <b>.torrent</b> file — it automatically loads for everyone! (Browser streaming uses WebRTC peers; or one friend can click <b>Share My File P2P</b> to stream their local file directly to everyone.)
+        </div>
+      </div>
+
       <div id="warnBanner" class="warn-banner"></div>
 
-      <!-- Action Controls -->
       <div class="control-bar">
         <div class="ctrl-group">
           <button id="btnPick" class="btn btn-primary btn-sm">📂 Movie</button>
+          <button id="btnTorrentToggle" class="btn btn-violet btn-sm">🧲 Torrent</button>
           <button id="btnSub" class="btn btn-sm">💬 +Sub</button>
           <button id="btnReady" class="btn btn-sm">✓ Ready</button>
-          <button id="btnCountdown" class="btn btn-violet btn-sm" title="Start synchronized 3-2-1 countdown for everyone">⏱️ 3-2-1 Start</button>
+          <button id="btnCountdown" class="btn btn-sm">⏱️ 3-2-1</button>
         </div>
         <div class="ctrl-group">
-          <button id="btnSyncNow" class="btn btn-sm" title="Jump directly to the group's current time">🔄 Sync Now</button>
-          <button id="btnGlow" class="btn btn-sm" title="Toggle ambient cinema glow">✨ Glow: On</button>
+          <button id="btnSyncNow" class="btn btn-sm" title="Jump directly to the group's current time">🔄 Sync</button>
+          <button id="btnGlow" class="btn btn-sm" title="Toggle ambient cinema glow">✨ Glow</button>
           <button id="btnSubSize" class="btn btn-sm" title="Cycle subtitle size">Aa: M</button>
         </div>
       </div>
 
-      <!-- Reactions Bar -->
       <div class="react-strip">
         <div class="react-buttons" id="reactButtons">
           <button class="react-btn" data-emoji="❤️">❤️</button>
@@ -642,13 +456,12 @@
           <button class="react-btn" data-emoji="🔥">🔥</button>
           <button class="react-btn" data-emoji="🍿">🍿</button>
           <button class="react-btn" data-emoji="👏">👏</button>
-          <button class="react-btn" data-emoji="⏸️">⏸️</button>
+          <button class="react-btn" data-emoji="🐢">🐢</button>
         </div>
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
     </section>
 
-    <!-- Right Sidebar (Room / People / Chat) -->
     <aside class="sidebar">
       <div class="tabs">
         <button class="tab-btn active" data-tab="room">🔐 Room</button>
@@ -656,7 +469,6 @@
         <button class="tab-btn" data-tab="chat">💬 Chat<span id="unreadDot" class="unread-dot"></span></button>
       </div>
 
-      <!-- Tab: Room & Sync Settings -->
       <div id="tab-room" class="tab-pane active">
         <div class="card-box">
           <h3>Join Private Party</h3>
@@ -682,6 +494,7 @@
             </select>
           </div>
           <button id="btnConnect" class="btn btn-primary" style="width:100%; padding:10px;">Connect to Room</button>
+          <button id="btnInviteRoom" class="btn btn-violet" style="width:100%; padding:8px;">🔗 Copy Invitation Link for Friends</button>
         </div>
 
         <div class="card-box">
@@ -701,18 +514,15 @@
 
         <div class="card-box" style="font-size:11.5px; color:var(--muted); line-height:1.45;">
           <h3>Shortcuts &amp; Privacy</h3>
-          <div>🔒 End-to-end encrypted (ChaCha20 + HMAC-SHA256) using your Room Code.</div>
-          <div>⌨️ <b>Space</b> Play/Pause • <b>←/→</b> Seek 5s • <b>F</b> Fullscreen • <b>T</b> Theater</div>
-          <div>🎧 Windows `.mkv` with no audio? Open <b>CineRoom-VLC.exe</b> with the same Room Code!</div>
+          <div>🔒 End-to-end encrypted (ChaCha20 + HMAC-SHA256). Invite links keep the room code in the private <code>#hash</code> (never sent to servers).</div>
+          <div>⌨️ <b>Space</b> Play/Pause • <b>←/→</b> ±5s • <b>F</b> Fullscreen • <b>T</b> Theater</div>
         </div>
       </div>
 
-      <!-- Tab: People -->
       <div id="tab-people" class="tab-pane">
         <div id="membersList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
 
-      <!-- Tab: Chat -->
       <div id="tab-chat" class="tab-pane">
         <div id="chatLog" class="chat-log"></div>
         <form id="chatForm" class="chat-form">
@@ -725,17 +535,48 @@
 
   <input id="fileMovie" type="file" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" hidden />
   <input id="fileSub" type="file" accept=".srt,.vtt" hidden />
+  <input id="fileTorrent" type="file" accept=".torrent,application/x-bittorrent" hidden />
+</div>
+
+<div id="inviteModal" class="modal-backdrop">
+  <div class="modal" style="max-width:410px;">
+    <div class="modal-head">
+      <h2>🎬 You're Invited to CineRoom!</h2>
+    </div>
+    <form id="inviteForm" class="modal-body">
+      <p style="font-size:13px; color:var(--muted); line-height:1.5;">
+        Your friend sent you a private watch-party invite! The encrypted room code is already filled in—just enter your name to jump right in.
+      </p>
+      <div class="field">
+        <label>Your Name</label>
+        <input id="inpInviteName" class="input" placeholder="Enter your name..." maxlength="24" required />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%; padding:11px; font-size:14px;">🍿 Join Watch Party</button>
+    </form>
+  </div>
+</div>
+
+<div id="radarModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>📡 Party Buffer &amp; Internet Radar</h2>
+      <button id="btnCloseRadar" class="btn btn-sm">✖</button>
+    </div>
+    <div id="radarBody" class="modal-body"></div>
+    <div class="modal-foot">
+      <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
+        <input id="chkAutoPauseBuffer" type="checkbox" checked />
+        Auto-pause &amp; show popup when someone buffers
+      </label>
+      <button id="btnRadarSync" class="btn btn-sm btn-primary">🔄 Sync Everyone</button>
+    </div>
+  </div>
 </div>
 
 <script>
 (() => {
   "use strict";
 
-  /* =========================================================================
-   * 1. PURE-JS CRYPTO (SHA-256, HMAC-SHA256, PBKDF2, ChaCha20)
-   *    Works everywhere: file://, Android content://, http://, https://
-   *    Bit-for-bit compatible with CineRoom-VLC.exe (Python)
-   * ========================================================================= */
   const encUtf8 = (s) => new TextEncoder().encode(s);
   const decUtf8 = (b) => new TextDecoder().decode(b);
 
@@ -765,7 +606,6 @@
     let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
     let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
     const w = new Uint32Array(64);
-
     for (let off = 0; off < paddedLen; off += 64) {
       for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
       for (let i = 16; i < 64; i++) {
@@ -799,8 +639,7 @@
     const opad = new Uint8Array(64 + 32);
     for (let i = 0; i < 64; i++) {
       const kb = i < k.length ? k[i] : 0;
-      ipad[i] = kb ^ 0x36;
-      opad[i] = kb ^ 0x5c;
+      ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c;
     }
     ipad.set(data, 64);
     opad.set(sha256(ipad), 64);
@@ -843,15 +682,12 @@
     state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
     for (let i = 0; i < 8; i++) state[4 + i] = kv.getUint32(i * 4, true);
     state[12] = counter >>> 0;
-    state[13] = nv.getUint32(0, true);
-    state[14] = nv.getUint32(4, true);
-    state[15] = nv.getUint32(8, true);
+    state[13] = nv.getUint32(0, true); state[14] = nv.getUint32(4, true); state[15] = nv.getUint32(8, true);
 
     const out = new Uint8Array(input.length);
     const work = new Uint32Array(16);
     const block = new Uint8Array(64);
     const bv = new DataView(block.buffer);
-
     for (let off = 0; off < input.length; off += 64) {
       work.set(state);
       for (let r = 0; r < 10; r++) {
@@ -868,53 +704,32 @@
     return out;
   }
 
-  function toHex(bytes) {
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  function toBase64(bytes) {
-    let bin = "";
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin);
-  }
-  function fromBase64(str) {
-    const bin = atob(str);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  function randomBytes(n) {
-    const out = new Uint8Array(n);
-    if (window.crypto && window.crypto.getRandomValues) {
-      window.crypto.getRandomValues(out);
-    } else {
-      for (let i = 0; i < n; i++) out[i] = Math.floor(Math.random() * 256);
-    }
-    return out;
-  }
+  const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  const toBase64 = (b) => { let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+  const fromBase64 = (s) => { const bin = atob(s); const o = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i); return o; };
+  const randomBytes = (n) => {
+    const o = new Uint8Array(n);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(o);
+    else for (let i = 0; i < n; i++) o[i] = Math.floor(Math.random() * 256);
+    return o;
+  };
 
   function deriveRoomSecrets(roomCode) {
     const norm = roomCode.trim().toLowerCase();
     const topicId = toHex(sha256(encUtf8("cineroom:v2:topic:" + norm))).slice(0, 32);
     const master = pbkdf2Sha256(encUtf8(norm), encUtf8("cineroom-v2-salt"), 5000, 64);
-    return {
-      topic: `cineroom/v2/${topicId}/events`,
-      encKey: master.subarray(0, 32),
-      macKey: master.subarray(32, 64),
-    };
+    return { topic: `cineroom/v2/${topicId}/events`, encKey: master.subarray(0, 32), macKey: master.subarray(32, 64) };
   }
 
   function encryptObj(secrets, obj) {
     const plain = encUtf8(JSON.stringify(obj));
     const nonce = randomBytes(12);
     const ct = chacha20Xor(secrets.encKey, nonce, 1, plain);
-    const macInput = new Uint8Array(12 + ct.length);
-    macInput.set(nonce, 0);
-    macInput.set(ct, 12);
-    const tag = hmacSha256(secrets.macKey, macInput).subarray(0, 16);
+    const macIn = new Uint8Array(12 + ct.length);
+    macIn.set(nonce, 0); macIn.set(ct, 12);
+    const tag = hmacSha256(secrets.macKey, macIn).subarray(0, 16);
     const out = new Uint8Array(28 + ct.length);
-    out.set(nonce, 0);
-    out.set(tag, 12);
-    out.set(ct, 28);
+    out.set(nonce, 0); out.set(tag, 12); out.set(ct, 28);
     return toBase64(out);
   }
 
@@ -922,63 +737,36 @@
     try {
       const raw = fromBase64(b64Text.trim());
       if (raw.length < 29) return null;
-      const nonce = raw.subarray(0, 12);
-      const tag = raw.subarray(12, 28);
-      const ct = raw.subarray(28);
-      const macInput = new Uint8Array(12 + ct.length);
-      macInput.set(nonce, 0);
-      macInput.set(ct, 12);
-      const expected = hmacSha256(secrets.macKey, macInput).subarray(0, 16);
+      const nonce = raw.subarray(0, 12), tag = raw.subarray(12, 28), ct = raw.subarray(28);
+      const macIn = new Uint8Array(12 + ct.length);
+      macIn.set(nonce, 0); macIn.set(ct, 12);
+      const exp = hmacSha256(secrets.macKey, macIn).subarray(0, 16);
       let diff = 0;
-      for (let i = 0; i < 16; i++) diff |= (tag[i] ^ expected[i]);
+      for (let i = 0; i < 16; i++) diff |= (tag[i] ^ exp[i]);
       if (diff !== 0) return null;
-      const plain = chacha20Xor(secrets.encKey, nonce, 1, ct);
-      const parsed = JSON.parse(decUtf8(plain));
+      const parsed = JSON.parse(decUtf8(chacha20Xor(secrets.encKey, nonce, 1, ct)));
       return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   }
 
-  /* =========================================================================
-   * 2. TINY PURE-JS MQTT 3.1.1 OVER WEBSOCKET CLIENT (Zero external CDNs!)
-   * ========================================================================= */
   class MiniMqttWs {
     constructor(url, clientId, { onConnect, onMessage, onClose }) {
-      this.url = url;
-      this.clientId = clientId;
-      this.onConnect = onConnect;
-      this.onMessage = onMessage;
-      this.onClose = onClose;
-      this.ws = null;
-      this.buf = new Uint8Array(0);
-      this.pktId = 1;
-      this.pingTimer = null;
-      this.connected = false;
-      this.closed = false;
+      this.url = url; this.clientId = clientId;
+      this.onConnect = onConnect; this.onMessage = onMessage; this.onClose = onClose;
+      this.ws = null; this.buf = new Uint8Array(0); this.pktId = 1;
+      this.pingTimer = null; this.connected = false; this.closed = false;
     }
-
     static encodeRemLen(len) {
       const out = [];
-      do {
-        let b = len % 128;
-        len = Math.floor(len / 128);
-        if (len > 0) b |= 0x80;
-        out.push(b);
-      } while (len > 0);
+      do { let b = len % 128; len = Math.floor(len / 128); if (len > 0) b |= 0x80; out.push(b); } while (len > 0);
       return out;
     }
-
-    static strBytes(s) {
-      const b = encUtf8(s);
-      return [ (b.length >> 8) & 0xff, b.length & 0xff, ...b ];
-    }
-
+    static strBytes(s) { const b = encUtf8(s); return [(b.length >> 8) & 0xff, b.length & 0xff, ...b]; }
     connect() {
       this.ws = new WebSocket(this.url, "mqtt");
       this.ws.binaryType = "arraybuffer";
       this.ws.onopen = () => {
-        const vh = [0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x1e]; // MQTT 3.1.1, clean, keepalive=30s
+        const vh = [0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, 0x04, 0x02, 0x00, 0x1e];
         const pl = MiniMqttWs.strBytes(this.clientId);
         const rem = MiniMqttWs.encodeRemLen(vh.length + pl.length);
         this.ws.send(new Uint8Array([0x10, ...rem, ...vh, ...pl]));
@@ -986,96 +774,64 @@
       this.ws.onmessage = (ev) => {
         const chunk = new Uint8Array(ev.data);
         const merged = new Uint8Array(this.buf.length + chunk.length);
-        merged.set(this.buf, 0);
-        merged.set(chunk, this.buf.length);
+        merged.set(this.buf, 0); merged.set(chunk, this.buf.length);
         this.buf = merged;
         this._parseBuffer();
       };
       this.ws.onerror = () => {};
-      this.ws.onclose = () => {
-        this._cleanup();
-        if (!this.closed && this.onClose) this.onClose();
-      };
+      this.ws.onclose = () => { this._cleanup(); if (!this.closed && this.onClose) this.onClose(); };
     }
-
     _parseBuffer() {
       while (this.buf.length >= 2) {
-        let mult = 1, remLen = 0, idx = 1, byte = 0;
-        let completeLen = false;
+        let mult = 1, remLen = 0, idx = 1, byte = 0, ok = false;
         while (idx < this.buf.length && idx <= 4) {
-          byte = this.buf[idx++];
-          remLen += (byte & 0x7f) * mult;
-          mult *= 128;
-          if ((byte & 0x80) === 0) { completeLen = true; break; }
+          byte = this.buf[idx++]; remLen += (byte & 0x7f) * mult; mult *= 128;
+          if ((byte & 0x80) === 0) { ok = true; break; }
         }
-        if (!completeLen) return;
-        const total = idx + remLen;
-        if (this.buf.length < total) return;
-
-        const header = this.buf[0];
-        const body = this.buf.subarray(idx, total);
-        this.buf = this.buf.subarray(total);
-
+        if (!ok || this.buf.length < idx + remLen) return;
+        const header = this.buf[0], body = this.buf.subarray(idx, idx + remLen);
+        this.buf = this.buf.subarray(idx + remLen);
         const pktType = header >> 4;
-        if (pktType === 2) { // CONNACK
+        if (pktType === 2) {
           if (body.length >= 2 && body[1] === 0) {
             this.connected = true;
-            this.pingTimer = setInterval(() => {
-              if (this.ws && this.ws.readyState === 1) this.ws.send(new Uint8Array([0xc0, 0x00]));
-            }, 20000);
+            this.pingTimer = setInterval(() => { if (this.ws && this.ws.readyState === 1) this.ws.send(new Uint8Array([0xc0, 0x00])); }, 20000);
             if (this.onConnect) this.onConnect();
-          } else {
-            this.close();
-          }
-        } else if (pktType === 3) { // PUBLISH
+          } else this.close();
+        } else if (pktType === 3) {
           const qos = (header >> 1) & 0x03;
           const tLen = (body[0] << 8) | body[1];
           const topic = decUtf8(body.subarray(2, 2 + tLen));
           let pos = 2 + tLen;
           if (qos > 0) {
-            const pidHi = body[pos], pidLo = body[pos + 1];
-            pos += 2;
-            if (qos === 1 && this.ws && this.ws.readyState === 1) {
-              this.ws.send(new Uint8Array([0x40, 0x02, pidHi, pidLo])); // PUBACK
-            }
+            const hi = body[pos], lo = body[pos + 1]; pos += 2;
+            if (qos === 1 && this.ws && this.ws.readyState === 1) this.ws.send(new Uint8Array([0x40, 0x02, hi, lo]));
           }
-          const payload = decUtf8(body.subarray(pos));
-          if (this.onMessage) this.onMessage(topic, payload);
+          if (this.onMessage) this.onMessage(topic, decUtf8(body.subarray(pos)));
         }
       }
     }
-
     subscribe(topic) {
       if (!this.ws || this.ws.readyState !== 1) return;
       const pid = this.pktId++ & 0xffff;
       const body = [(pid >> 8) & 0xff, pid & 0xff, ...MiniMqttWs.strBytes(topic), 0x01];
-      const rem = MiniMqttWs.encodeRemLen(body.length);
-      this.ws.send(new Uint8Array([0x82, ...rem, ...body]));
+      this.ws.send(new Uint8Array([0x82, ...MiniMqttWs.encodeRemLen(body.length), ...body]));
     }
-
     publish(topic, textPayload) {
       if (!this.ws || this.ws.readyState !== 1 || !this.connected) return false;
-      const tBytes = MiniMqttWs.strBytes(topic);
-      const pBytes = encUtf8(textPayload);
+      const tBytes = MiniMqttWs.strBytes(topic), pBytes = encUtf8(textPayload);
       const rem = MiniMqttWs.encodeRemLen(tBytes.length + pBytes.length);
       const pkt = new Uint8Array(1 + rem.length + tBytes.length + pBytes.length);
-      let o = 0;
-      pkt[o++] = 0x30; // PUBLISH QoS 0 (fast & low overhead over TLS WebSocket)
+      let o = 0; pkt[o++] = 0x30;
       for (const b of rem) pkt[o++] = b;
       for (const b of tBytes) pkt[o++] = b;
       pkt.set(pBytes, o);
       this.ws.send(pkt);
       return true;
     }
-
-    _cleanup() {
-      this.connected = false;
-      if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
-    }
-
+    _cleanup() { this.connected = false; if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; } }
     close() {
-      this.closed = true;
-      this._cleanup();
+      this.closed = true; this._cleanup();
       if (this.ws) {
         try { if (this.ws.readyState === 1) this.ws.send(new Uint8Array([0xe0, 0x00])); } catch {}
         try { this.ws.close(); } catch {}
@@ -1084,19 +840,28 @@
     }
   }
 
-  /* =========================================================================
-   * 3. APP STATE, UI ELEMENTS & HELPERS
-   * ========================================================================= */
   const BROKERS = {
     emqx: { url: "wss://broker.emqx.io:8084/mqtt", label: "EMQX" },
     hivemq: { url: "wss://broker.hivemq.com:8884/mqtt", label: "HiveMQ" },
   };
+  const WEBRTC_TRACKERS = [
+    "wss://tracker.openwebtorrent.com",
+    "wss://tracker.btorrent.xyz",
+    "wss://tracker.webtorrent.dev",
+    "wss://tracker.fastcast.nz",
+  ];
   const COLORS = ["#ff5e7e", "#8b5cf6", "#2ed573", "#38bdf8", "#f59e0b", "#ec4899", "#14b8a6", "#f97316"];
   const WORDS = [
     "amber","aurora","berry","breeze","candle","cherry","cinema","cloud","clover","cocoa",
     "comet","coral","cozy","dream","ember","honey","indigo","jasmine","lantern","lilac",
     "lunar","maple","meadow","mocha","moon","nebula","peach","pearl","popcorn","rain",
     "rose","ruby","sky","spark","star","sunset","velvet","violet","willow"
+  ];
+  const SLOW_QUIPS = [
+    "their Wi-Fi is doing cardio right now",
+    "their internet is taking a dramatic popcorn break",
+    "packets are arriving by carrier pigeon",
+    "their router needs a tiny pep talk",
   ];
 
   const $ = (id) => document.getElementById(id);
@@ -1114,9 +879,19 @@
     mqtt: null,
     secrets: null,
     brokerLabel: "",
+
+    sourceType: "none",
+    localFile: null,
     movieName: "",
     movieUrl: null,
     subUrl: null,
+
+    wtClient: null,
+    wtLoading: false,
+    activeTorrent: null,
+    activeMagnet: "",
+    activeTorrentId: "",
+
     ready: false,
     offsetSec: 0,
     glowOn: true,
@@ -1124,33 +899,43 @@
     subSizeIdx: 1,
     activeTab: "room",
 
+    localBuffering: false,
+    bufferWaitTimer: null,
+    pausedByBlame: false,
+    blamedPeerId: null,
+
     lastActorId: null,
     suppressUntil: 0,
     lastVideoPos: 0,
     lastPollMs: performance.now(),
     currentRate: 1.0,
 
-    peers: new Map(), // id -> { id, name, color, platform, state, pos, rate, filename, length, ready, sentAt, lastSeen, pingMs, clockOffset, rttSamples, offsetSamples }
+    peers: new Map(),
     hbTimer: null,
     pingTimer: null,
     pollTimer: null,
-    glowTimer: null,
+    wtStatTimer: null,
     countdownTimer: null,
     reconnectTimer: null,
   };
 
   const fmtTime = (sec) => {
     const s = Math.max(0, Math.floor(sec || 0));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const r = s % 60;
-    return [h, m, r].map((v) => String(v).padStart(2, "0")).join(":");
+    return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, "0")).join(":");
   };
-
+  const fmtSpeed = (bps) => {
+    if (!bps || bps < 1024) return `${Math.round(bps || 0)} B/s`;
+    if (bps < 1024 * 1024) return `${(bps / 1024).toFixed(0)} KB/s`;
+    return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`;
+  };
   const genCode = () => {
     const pick = () => WORDS[Math.floor(Math.random() * WORDS.length)];
-    const num = 1000 + Math.floor(Math.random() * 9000);
-    return `${pick()}-${pick()}-${pick()}-${num}`;
+    return `${pick()}-${pick()}-${pick()}-${1000 + Math.floor(Math.random() * 9000)}`;
+  };
+  const median = (arr) => {
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
 
   let toastTimer = null;
@@ -1159,7 +944,7 @@
     el.textContent = text;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
   }
 
   function addChat(type, author, text, color) {
@@ -1170,16 +955,12 @@
       div.textContent = text;
     } else {
       div.className = "msg";
-      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const meta = document.createElement("div");
       meta.className = "meta";
       const au = document.createElement("span");
-      au.className = "author";
-      au.style.color = color || "#ff5e7e";
-      au.textContent = author;
+      au.className = "author"; au.style.color = color || "#ff5e7e"; au.textContent = author;
       const tm = document.createElement("span");
-      tm.className = "time";
-      tm.textContent = nowStr;
+      tm.className = "time"; tm.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       meta.append(au, tm);
       const body = document.createElement("div");
       body.textContent = text;
@@ -1206,18 +987,242 @@
     setTimeout(() => el.remove(), 2700);
   }
 
-  /* =========================================================================
-   * 4. LOCAL STORAGE PREFERENCES
-   * ========================================================================= */
+  function getMyBufferMetrics() {
+    let bufferAhead = 0;
+    try {
+      const ct = video.currentTime || 0;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) <= ct + 1 && video.buffered.end(i) >= ct) {
+          bufferAhead = Math.max(0, video.buffered.end(i) - ct);
+          break;
+        }
+      }
+    } catch {}
+
+    if (state.sourceType === "torrent" && state.activeTorrent) {
+      return {
+        source: "torrent",
+        loadedPct: Math.round((state.activeTorrent.progress || 0) * 100),
+        downSpeed: Math.round(state.activeTorrent.downloadSpeed || 0),
+        upSpeed: Math.round(state.activeTorrent.uploadSpeed || 0),
+        wtPeers: state.activeTorrent.numPeers || 0,
+        bufferSec: Number(bufferAhead.toFixed(1)),
+      };
+    }
+    if (state.sourceType === "local" && state.movieUrl) {
+      return {
+        source: "local",
+        loadedPct: 100,
+        downSpeed: 0,
+        upSpeed: 0,
+        wtPeers: 0,
+        bufferSec: Number(bufferAhead.toFixed(1)),
+      };
+    }
+    return { source: "none", loadedPct: 0, downSpeed: 0, upSpeed: 0, wtPeers: 0, bufferSec: 0 };
+  }
+
+  function ensureWebTorrent() {
+    if (window.WebTorrent) {
+      if (!state.wtClient) state.wtClient = new window.WebTorrent();
+      return Promise.resolve(state.wtClient);
+    }
+    return new Promise((resolve, reject) => {
+      if (state.wtLoading) return reject(new Error("WebTorrent is still loading..."));
+      state.wtLoading = true;
+      showToast("Loading WebTorrent engine...");
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/webtorrent@1.9.7/webtorrent.min.js";
+      s.onload = () => {
+        state.wtLoading = false;
+        if (window.WebTorrent) {
+          state.wtClient = new window.WebTorrent();
+          resolve(state.wtClient);
+        } else reject(new Error("WebTorrent failed to initialize."));
+      };
+      s.onerror = () => {
+        state.wtLoading = false;
+        reject(new Error("Could not load WebTorrent script (check internet)."));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  function stopActiveTorrent(keepVideo = false) {
+    clearInterval(state.wtStatTimer);
+    if (state.activeTorrent) {
+      try { state.activeTorrent.destroy(); } catch {}
+      state.activeTorrent = null;
+    }
+    state.activeMagnet = "";
+    $("torrentStats").classList.remove("show");
+    if (!keepVideo && state.sourceType === "torrent") {
+      state.sourceType = "none";
+      state.movieUrl = null;
+      state.movieName = "";
+      video.removeAttribute("src");
+      video.load();
+      dropOverlay.classList.remove("hidden");
+    }
+  }
+
+  function appendTrackersToMagnet(magnet) {
+    let out = magnet.trim();
+    for (const tr of WEBRTC_TRACKERS) {
+      const enc = encodeURIComponent(tr);
+      if (!out.includes(enc) && !out.includes(tr)) out += `&tr=${enc}`;
+    }
+    return out;
+  }
+
+  async function loadTorrentSource(source, { broadcast = true } = {}) {
+    try {
+      const wt = await ensureWebTorrent();
+      stopActiveTorrent(true);
+      $("torrentBar").classList.add("open");
+      $("torrentStats").classList.add("show");
+      $("torrentStatText").textContent = "🧲 Finding WebRTC peers & torrent metadata...";
+      dropOverlay.classList.add("hidden");
+
+      const opts = { announce: WEBRTC_TRACKERS };
+      const input = typeof source === "string" ? appendTrackersToMagnet(source) : source;
+
+      wt.add(input, opts, (torrent) => {
+        state.activeTorrent = torrent;
+        state.activeMagnet = appendTrackersToMagnet(torrent.magnetURI);
+        state.activeTorrentId = torrent.infoHash;
+        state.sourceType = "torrent";
+        $("inpMagnet").value = state.activeMagnet;
+
+        const videoFiles = torrent.files.filter((f) => /\.(mp4|webm|mkv|mov|m4v|ogv)$/i.test(f.name));
+        const targetFile = (videoFiles.length ? videoFiles : torrent.files).sort((a, b) => b.length - a.length)[0];
+        if (!targetFile) {
+          showToast("No playable video found inside torrent");
+          return;
+        }
+
+        state.movieName = targetFile.name;
+        state.movieUrl = "torrent://" + torrent.infoHash;
+        addChat("sys", "", `🧲 Loaded torrent: ${targetFile.name}`);
+        showToast(`🧲 Streaming: ${targetFile.name}`);
+
+        const subFile = torrent.files.find((f) => /\.(srt|vtt)$/i.test(f.name));
+        if (subFile && subFile.getBuffer) {
+          subFile.getBuffer((err, buf) => {
+            if (!err && buf) attachSubtitleText(subFile.name, new TextDecoder().decode(buf));
+          });
+        }
+
+        targetFile.renderTo(video, { autoplay: false }, (err) => {
+          if (err) showToast("Torrent stream warning: " + err.message);
+        });
+
+        if (broadcast && state.connected) {
+          sendEvent("torrent_change", {
+            magnet: state.activeMagnet,
+            infoHash: torrent.infoHash,
+            name: targetFile.name,
+            sent_at: Date.now() / 1000,
+          });
+        }
+
+        clearInterval(state.wtStatTimer);
+        state.wtStatTimer = setInterval(() => {
+          if (!state.activeTorrent) return;
+          const pct = Math.round((torrent.progress || 0) * 100);
+          const peers = torrent.numPeers || 0;
+          const ds = fmtSpeed(torrent.downloadSpeed);
+          const us = fmtSpeed(torrent.uploadSpeed);
+          $("torrentStatText").textContent =
+            peers === 0 && pct < 100
+              ? `🧲 ${targetFile.name} • ${pct}% • 0 WebRTC peers (needs WebRTC seeder or friend clicking Share My File P2P)`
+              : `🧲 ${targetFile.name} • ${pct}% loaded • ↓ ${ds} • ↑ ${us} • ${peers} peer${peers === 1 ? "" : "s"}`;
+        }, 1000);
+      });
+    } catch (err) {
+      showToast(err.message || "Could not load torrent");
+      addChat("sys", "", `Torrent error: ${err.message || err}`);
+    }
+  }
+
+  async function seedLocalMovieP2P() {
+    if (!state.localFile) {
+      showToast("Pick a local movie file first, then click Share My File P2P!");
+      return;
+    }
+    try {
+      const wt = await ensureWebTorrent();
+      stopActiveTorrent(true);
+      $("torrentBar").classList.add("open");
+      $("torrentStats").classList.add("show");
+      $("torrentStatText").textContent = `📡 Preparing "${state.localFile.name}" for P2P sharing...`;
+
+      wt.seed(state.localFile, { announce: WEBRTC_TRACKERS }, (torrent) => {
+        state.activeTorrent = torrent;
+        state.activeMagnet = appendTrackersToMagnet(torrent.magnetURI);
+        state.activeTorrentId = torrent.infoHash;
+        $("inpMagnet").value = state.activeMagnet;
+        showToast("📡 Sharing movie P2P with everyone in room!");
+        addChat("sys", "", `📡 You are seeding "${state.localFile.name}" P2P to the room!`);
+
+        if (state.connected) {
+          sendEvent("torrent_change", {
+            magnet: state.activeMagnet,
+            infoHash: torrent.infoHash,
+            name: state.localFile.name,
+            sent_at: Date.now() / 1000,
+          });
+        }
+
+        clearInterval(state.wtStatTimer);
+        state.wtStatTimer = setInterval(() => {
+          if (!state.activeTorrent) return;
+          const peers = torrent.numPeers || 0;
+          const us = fmtSpeed(torrent.uploadSpeed);
+          $("torrentStatText").textContent = `📡 Seeding "${state.localFile.name}" • 100% • ↑ ${us} • ${peers} friend${peers === 1 ? "" : "s"} connected`;
+        }, 1000);
+      });
+    } catch (err) {
+      showToast(err.message || "Could not start P2P seeding");
+    }
+  }
+
+  function buildInviteLink() {
+    const code = $("inpCode").value.trim();
+    if (!code) return "";
+    const base = window.location.href.split("#")[0];
+    return `${base}#room=${encodeURIComponent(code)}`;
+  }
+
+  function copyInviteLink() {
+    const link = buildInviteLink();
+    if (!link) { showToast("Generate or enter a Room Code first!"); return; }
+    if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {});
+    showToast("🔗 Invitation link copied! Send it to your friends.");
+    addChat("sys", "", "Invitation link copied to clipboard.");
+  }
+
+  function checkInviteHashOnLoad() {
+    const hash = window.location.hash || "";
+    const m = hash.match(/room=([^&]+)/i);
+    if (m && m[1]) {
+      const code = decodeURIComponent(m[1]).trim();
+      if (code) {
+        $("inpCode").value = code;
+        $("inpInviteName").value = $("inpName").value || "";
+        $("inviteModal").classList.add("open");
+        setTimeout(() => $("inpInviteName").focus(), 100);
+      }
+    }
+  }
+
   function loadPrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem("cineroom_v2_prefs") || "{}");
       $("inpName").value = saved.name || "";
       $("inpCode").value = saved.code || genCode();
       $("selBroker").value = saved.broker || "auto";
-    } catch {
-      $("inpCode").value = genCode();
-    }
+    } catch { $("inpCode").value = genCode(); }
   }
   function savePrefs() {
     try {
@@ -1229,29 +1234,20 @@
     } catch {}
   }
 
-  /* =========================================================================
-   * 5. CONNECTION & MULTI-USER PROTOCOL
-   * ========================================================================= */
-  function myName() { return $("inpName").value.trim() || "Guest"; }
+  const myName = () => $("inpName").value.trim() || "Guest";
 
   function sendEvent(type, extra = {}) {
     if (!state.connected || !state.mqtt || !state.secrets) return false;
     const payload = {
-      v: 2,
-      type,
-      sender: clientId,
-      name: myName(),
-      color: myColor,
-      platform: "web",
-      ts: Date.now() / 1000,
-      ...extra,
+      v: 2, type, sender: clientId, name: myName(), color: myColor, platform: "web",
+      ts: Date.now() / 1000, ...extra,
     };
-    const enc = encryptObj(state.secrets, payload);
-    return state.mqtt.publish(state.secrets.topic, enc);
+    return state.mqtt.publish(state.secrets.topic, encryptObj(state.secrets, payload));
   }
 
   function myPlaybackPayload() {
     const hasVideo = Boolean(state.movieUrl && !Number.isNaN(video.duration));
+    const buf = getMyBufferMetrics();
     return {
       pos: Number((video.currentTime || 0).toFixed(3)),
       state: !hasVideo ? "idle" : (video.paused ? "paused" : "playing"),
@@ -1259,6 +1255,13 @@
       filename: state.movieName || "",
       length: hasVideo ? Math.round(video.duration || 0) : 0,
       ready: state.ready,
+      buffering: state.localBuffering,
+      source: buf.source,
+      loadedPct: buf.loadedPct,
+      bufferSec: buf.bufferSec,
+      downSpeed: buf.downSpeed,
+      activeMagnet: state.activeMagnet || "",
+      activeTorrentId: state.activeTorrentId || "",
       sent_at: Date.now() / 1000,
     };
   }
@@ -1295,11 +1298,8 @@
     const mqtt = new MiniMqttWs(b.url, `cr-${clientId}-${Math.floor(Math.random()*999)}`, {
       onConnect: () => {
         if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        state.connecting = false;
-        state.connected = true;
-        state.brokerLabel = b.label;
+        settled = true; clearTimeout(timeout);
+        state.connecting = false; state.connected = true; state.brokerLabel = b.label;
         mqtt.subscribe(state.secrets.topic);
         $("btnConnect").textContent = "Disconnect";
         $("btnConnect").disabled = false;
@@ -1307,38 +1307,25 @@
         showToast(`Connected via ${b.label}`);
         sendEvent("hello", myPlaybackPayload());
         startLoops();
-        updateHeaderUI();
-        renderMembers();
+        updateHeaderUI(); renderMembers();
       },
-      onMessage: (_topic, payload) => {
+      onMessage: (_t, payload) => {
         const msg = decryptObj(state.secrets, payload);
         if (!msg || msg.sender === clientId) return;
         handleRemoteEvent(msg);
       },
       onClose: () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          tryNextBroker(order, idx + 1);
-        } else if (state.connected) {
-          state.connected = false;
-          updateHeaderUI();
+        if (!settled) { settled = true; clearTimeout(timeout); tryNextBroker(order, idx + 1); }
+        else if (state.connected) {
+          state.connected = false; updateHeaderUI();
           addChat("sys", "", "Connection lost. Reconnecting in 3s...");
           clearTimeout(state.reconnectTimer);
-          state.reconnectTimer = setTimeout(() => {
-            if (!state.connected && state.secrets) connectRoom();
-          }, 3000);
+          state.reconnectTimer = setTimeout(() => { if (!state.connected && state.secrets) connectRoom(); }, 3000);
         }
       },
     });
     state.mqtt = mqtt;
-    const timeout = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        mqtt.close();
-        tryNextBroker(order, idx + 1);
-      }
-    }, 6000);
+    const timeout = setTimeout(() => { if (!settled) { settled = true; mqtt.close(); tryNextBroker(order, idx + 1); } }, 6000);
     mqtt.connect();
   }
 
@@ -1347,14 +1334,12 @@
     stopLoops();
     if (state.connected) sendEvent("bye", {});
     if (state.mqtt) { state.mqtt.close(); state.mqtt = null; }
-    state.connected = false;
-    state.connecting = false;
-    state.peers.clear();
-    state.lastActorId = null;
+    state.connected = false; state.connecting = false;
+    state.peers.clear(); state.lastActorId = null;
+    hideBlamePopup(false);
     $("btnConnect").textContent = "Connect to Room";
     $("btnConnect").disabled = false;
-    updateHeaderUI();
-    renderMembers();
+    updateHeaderUI(); renderMembers();
     if (!silent) addChat("sys", "", "Disconnected from room.");
   }
 
@@ -1363,22 +1348,15 @@
     state.hbTimer = setInterval(() => {
       if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
       pruneOfflinePeers();
-    }, 3000);
-
+      updateRadarUI();
+      checkSlowPeerBlame();
+    }, 2500);
     state.pingTimer = setInterval(() => {
-      if (state.connected) {
-        sendEvent("ping", { ping_id: toHex(randomBytes(4)), t0: Date.now() / 1000 });
-      }
+      if (state.connected) sendEvent("ping", { ping_id: toHex(randomBytes(4)), t0: Date.now() / 1000 });
     }, 5000);
-
     state.pollTimer = setInterval(pollLocalVideo, 250);
   }
-
-  function stopLoops() {
-    clearInterval(state.hbTimer);
-    clearInterval(state.pingTimer);
-    clearInterval(state.pollTimer);
-  }
+  function stopLoops() { clearInterval(state.hbTimer); clearInterval(state.pingTimer); clearInterval(state.pollTimer); }
 
   function pruneOfflinePeers() {
     const now = performance.now();
@@ -1390,33 +1368,18 @@
         changed = true;
       }
     }
-    if (changed) {
-      updateHeaderUI();
-      renderMembers();
-      checkDurationMismatch();
-    }
+    if (changed) { updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame(); }
   }
 
   function getOrCreatePeer(msg) {
     let p = state.peers.get(msg.sender);
     if (!p) {
       p = {
-        id: msg.sender,
-        name: msg.name || "Friend",
-        color: msg.color || "#38bdf8",
-        platform: msg.platform || "web",
-        state: "idle",
-        pos: 0,
-        rate: 1,
-        filename: "",
-        length: 0,
-        ready: false,
-        sentAt: 0,
-        lastSeen: performance.now(),
-        pingMs: null,
-        clockOffset: 0,
-        rttSamples: [],
-        offsetSamples: [],
+        id: msg.sender, name: msg.name || "Friend", color: msg.color || "#38bdf8",
+        platform: msg.platform || "web", state: "idle", pos: 0, rate: 1, filename: "",
+        length: 0, ready: false, buffering: false, source: "none", loadedPct: 0,
+        bufferSec: 0, downSpeed: 0, sentAt: 0, lastSeen: performance.now(),
+        pingMs: null, clockOffset: 0, rttSamples: [], offsetSamples: [],
       };
       state.peers.set(msg.sender, p);
       return { peer: p, isNew: true };
@@ -1428,21 +1391,28 @@
     return { peer: p, isNew: false };
   }
 
-  function median(arr) {
-    const s = [...arr].sort((a, b) => a - b);
-    const m = Math.floor(s.length / 2);
-    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-  }
-
   function estimateTarget(msg, peer) {
     const nowSec = Date.now() / 1000;
     const offset = peer ? peer.clockOffset : 0;
     const sentAt = typeof msg.sent_at === "number" ? msg.sent_at : nowSec;
     const elapsed = Math.min(2.5, Math.max(0, (nowSec + offset) - sentAt));
-    const basePos = Number(msg.pos || 0);
-    const rate = Number(msg.rate || 1);
-    const adv = msg.state === "playing" ? elapsed * rate : 0;
-    return Math.max(0, basePos + adv + state.offsetSec);
+    const adv = msg.state === "playing" ? elapsed * Number(msg.rate || 1) : 0;
+    return Math.max(0, Number(msg.pos || 0) + adv + state.offsetSec);
+  }
+
+  function updatePeerFields(peer, msg) {
+    if (msg.state) peer.state = msg.state;
+    if (typeof msg.pos === "number") peer.pos = msg.pos;
+    if (typeof msg.rate === "number") peer.rate = msg.rate;
+    if (typeof msg.filename === "string") peer.filename = msg.filename;
+    if (typeof msg.length === "number") peer.length = msg.length;
+    if (typeof msg.ready === "boolean") peer.ready = msg.ready;
+    if (typeof msg.buffering === "boolean") peer.buffering = msg.buffering;
+    if (typeof msg.source === "string") peer.source = msg.source;
+    if (typeof msg.loadedPct === "number") peer.loadedPct = msg.loadedPct;
+    if (typeof msg.bufferSec === "number") peer.bufferSec = msg.bufferSec;
+    if (typeof msg.downSpeed === "number") peer.downSpeed = msg.downSpeed;
+    if (typeof msg.sent_at === "number") peer.sentAt = msg.sent_at;
   }
 
   function handleRemoteEvent(msg) {
@@ -1452,26 +1422,19 @@
     if (type === "bye") {
       state.peers.delete(msg.sender);
       addChat("sys", "", `${peer.name} left the room.`);
-      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+      updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame();
       return;
     }
-
-    if (isNew && type !== "hello") {
-      addChat("sys", "", `${peer.name} joined the room.`);
-    }
+    if (isNew && type !== "hello") addChat("sys", "", `${peer.name} joined the room.`);
 
     if (type === "ping") {
       if (!msg.target || msg.target === clientId) {
         sendEvent("pong", { target: msg.sender, ping_id: msg.ping_id, t0: msg.t0, t_recv: Date.now() / 1000 });
       }
-      updateHeaderUI(); renderMembers();
       return;
     }
-
     if (type === "pong" && msg.target === clientId) {
-      const now = Date.now() / 1000;
-      const t0 = Number(msg.t0 || 0);
-      const tRecv = Number(msg.t_recv || now);
+      const now = Date.now() / 1000, t0 = Number(msg.t0 || 0), tRecv = Number(msg.t_recv || now);
       if (t0 > 0 && now >= t0) {
         const rttSec = now - t0;
         peer.rttSamples.push(rttSec * 1000);
@@ -1480,48 +1443,45 @@
         if (peer.offsetSamples.length > 5) peer.offsetSamples.shift();
         peer.pingMs = median(peer.rttSamples);
         peer.clockOffset = median(peer.offsetSamples);
-        renderMembers();
+        renderMembers(); updateRadarUI();
       }
       return;
     }
 
     if (type === "hello") {
       addChat("sys", "", `${peer.name} joined the room.`);
-      updatePeerPlayback(peer, msg);
+      updatePeerFields(peer, msg);
       sendEvent("heartbeat", myPlaybackPayload());
-      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+      updateHeaderUI(); renderMembers();
       return;
     }
-
-    if (type === "chat") {
-      if (msg.text) addChat("chat", peer.name, String(msg.text), peer.color);
-      return;
-    }
-
-    if (type === "reaction") {
-      if (msg.emoji) {
-        spawnReaction(msg.emoji, peer.name);
-        addChat("sys", "", `${peer.name} reacted ${msg.emoji}`);
-      }
-      return;
-    }
-
-    if (type === "ready") {
-      peer.ready = Boolean(msg.ready);
-      addChat("sys", "", `${peer.name} is ${peer.ready ? "Ready ✓" : "not ready"}`);
-      renderMembers();
-      return;
-    }
-
+    if (type === "chat") { if (msg.text) addChat("chat", peer.name, String(msg.text), peer.color); return; }
+    if (type === "reaction") { if (msg.emoji) { spawnReaction(msg.emoji, peer.name); addChat("sys", "", `${peer.name} reacted ${msg.emoji}`); } return; }
+    if (type === "ready") { peer.ready = Boolean(msg.ready); addChat("sys", "", `${peer.name} is ${peer.ready ? "Ready ✓" : "not ready"}`); renderMembers(); return; }
     if (type === "countdown") {
       state.lastActorId = msg.sender;
-      const startPos = Number(msg.start_pos || 0) + state.offsetSec;
-      runCountdown(Number(msg.seconds || 3), Math.max(0, startPos), peer.name);
+      runCountdown(Number(msg.seconds || 3), Math.max(0, Number(msg.start_pos || 0) + state.offsetSec), peer.name);
+      return;
+    }
+
+    if (type === "torrent_change" && msg.magnet) {
+      if (msg.infoHash && msg.infoHash === state.activeTorrentId) return;
+      addChat("sys", "", `🧲 ${peer.name} loaded torrent: ${msg.name || "Movie"}`);
+      showToast(`🧲 ${peer.name} switched movie to ${msg.name || "new torrent"}`);
+      loadTorrentSource(msg.magnet, { broadcast: false });
+      return;
+    }
+
+    if (type === "buffering") {
+      updatePeerFields(peer, msg);
+      peer.buffering = Boolean(msg.buffering);
+      checkSlowPeerBlame();
+      renderMembers(); updateRadarUI();
       return;
     }
 
     if (type === "play" || type === "pause" || type === "seek") {
-      updatePeerPlayback(peer, msg);
+      updatePeerFields(peer, msg);
       state.lastActorId = msg.sender;
       applyRemotePlayback(type, msg, peer);
       renderMembers();
@@ -1529,30 +1489,65 @@
     }
 
     if (type === "heartbeat") {
-      updatePeerPlayback(peer, msg);
+      updatePeerFields(peer, msg);
+      if (msg.activeMagnet && !state.movieUrl && msg.activeTorrentId !== state.activeTorrentId) {
+        addChat("sys", "", `🧲 Syncing active room torrent from ${peer.name}...`);
+        loadTorrentSource(msg.activeMagnet, { broadcast: false });
+      }
       maybeCorrectDrift(msg, peer);
-      updateHeaderUI(); renderMembers(); checkDurationMismatch();
+      updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame();
     }
   }
 
-  function updatePeerPlayback(peer, msg) {
-    if (msg.state) peer.state = msg.state;
-    if (typeof msg.pos === "number") peer.pos = msg.pos;
-    if (typeof msg.rate === "number") peer.rate = msg.rate;
-    if (typeof msg.filename === "string") peer.filename = msg.filename;
-    if (typeof msg.length === "number") peer.length = msg.length;
-    if (typeof msg.ready === "boolean") peer.ready = msg.ready;
-    if (typeof msg.sent_at === "number") peer.sentAt = msg.sent_at;
+  function checkSlowPeerBlame() {
+    const autoPause = $("chkAutoPauseBuffer").checked;
+    const slowPeer = Array.from(state.peers.values()).find((p) => p.buffering);
+
+    const radarBtn = $("btnRadar");
+    const anySlow = slowPeer || Array.from(state.peers.values()).some((p) => (p.pingMs || 0) > 260);
+    radarBtn.classList.toggle("btn-amber", Boolean(anySlow));
+    radarBtn.classList.toggle("btn-cyan", !anySlow);
+    radarBtn.textContent = slowPeer ? `🐢 ${slowPeer.name} Buffering` : "📡 Buffer & Speed";
+
+    if (slowPeer) {
+      state.blamedPeerId = slowPeer.id;
+      const quip = SLOW_QUIPS[slowPeer.name.length % SLOW_QUIPS.length];
+      const pct = slowPeer.loadedPct || 0;
+      const spd = slowPeer.downSpeed ? ` • ↓ ${fmtSpeed(slowPeer.downSpeed)}` : "";
+      const png = slowPeer.pingMs ? ` • ${Math.round(slowPeer.pingMs)}ms ping` : "";
+      $("blameTitle").textContent = `⏸️ Hold your popcorn — waiting for ${slowPeer.name}!`;
+      $("blameDesc").textContent = `🐢 ${slowPeer.name}'s internet is causing a quick pause (${quip}). Loaded: ${pct}%${spd}${png}`;
+      $("blameBar").style.width = `${Math.max(8, pct)}%`;
+      $("blameOverlay").classList.add("active");
+
+      if (autoPause && state.movieUrl && !video.paused) {
+        state.pausedByBlame = true;
+        state.suppressUntil = performance.now() + 1200;
+        video.pause();
+      }
+    } else if (state.blamedPeerId) {
+      hideBlamePopup(true);
+    }
+  }
+
+  function hideBlamePopup(autoResume) {
+    state.blamedPeerId = null;
+    $("blameOverlay").classList.remove("active");
+    if (autoResume && state.pausedByBlame && state.movieUrl) {
+      state.pausedByBlame = false;
+      state.suppressUntil = performance.now() + 1200;
+      video.play().catch(() => {});
+      showToast("🚀 Everyone is back up to speed — resuming!");
+    } else {
+      state.pausedByBlame = false;
+    }
   }
 
   function applyRemotePlayback(type, msg, peer) {
     if (!state.movieUrl) return;
     const target = estimateTarget(msg, peer);
     state.suppressUntil = performance.now() + 1500;
-    if (Math.abs(video.playbackRate - 1) > 0.01) {
-      video.playbackRate = 1.0;
-      state.currentRate = 1.0;
-    }
+    if (Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
 
     if (type === "pause") {
       video.pause();
@@ -1573,47 +1568,34 @@
   }
 
   function getLeaderId() {
-    const activeIds = [clientId, ...Array.from(state.peers.keys())];
-    if (state.lastActorId && activeIds.includes(state.lastActorId)) return state.lastActorId;
-    activeIds.sort();
-    return activeIds[0];
+    const ids = [clientId, ...Array.from(state.peers.keys())];
+    if (state.lastActorId && ids.includes(state.lastActorId)) return state.lastActorId;
+    ids.sort();
+    return ids[0];
   }
 
   function maybeCorrectDrift(msg, peer) {
-    if (!state.movieUrl || video.paused || peer.state !== "playing") return;
+    if (!state.movieUrl || video.paused || peer.state !== "playing" || state.localBuffering) return;
     const leaderId = getLeaderId();
     if (leaderId !== peer.id) {
-      if (leaderId === clientId && Math.abs(video.playbackRate - 1) > 0.01) {
-        video.playbackRate = 1.0;
-        state.currentRate = 1.0;
-      }
+      if (leaderId === clientId && Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
       if (leaderId === clientId) setSyncBadge("Leader • In Sync", "online");
       return;
     }
     if (performance.now() < state.suppressUntil) return;
 
     const target = estimateTarget(msg, peer);
-    const drift = target - video.currentTime; // >0 means we are behind
-
+    const drift = target - video.currentTime;
     if (Math.abs(drift) <= 0.35) {
-      if (Math.abs(video.playbackRate - 1) > 0.01) {
-        video.playbackRate = 1.0;
-        state.currentRate = 1.0;
-      }
+      if (Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
       setSyncBadge("In Sync", "online");
     } else if (Math.abs(drift) <= 1.8) {
       const rate = drift > 0 ? 1.04 : 0.96;
-      if (Math.abs(video.playbackRate - rate) > 0.005) {
-        video.playbackRate = rate;
-        state.currentRate = rate;
-      }
+      if (Math.abs(video.playbackRate - rate) > 0.005) { video.playbackRate = rate; state.currentRate = rate; }
       setSyncBadge("Catching up...", "waiting");
     } else {
       state.suppressUntil = performance.now() + 2000;
-      video.currentTime = target;
-      video.playbackRate = 1.0;
-      state.currentRate = 1.0;
-      state.lastVideoPos = target;
+      video.currentTime = target; video.playbackRate = 1.0; state.currentRate = 1.0; state.lastVideoPos = target;
       setSyncBadge("Re-syncing...", "waiting");
     }
   }
@@ -1623,20 +1605,15 @@
     if (!state.movieUrl) { state.lastPollMs = now; return; }
     const dt = (now - state.lastPollMs) / 1000;
     state.lastPollMs = now;
-    if (now < state.suppressUntil) {
-      state.lastVideoPos = video.currentTime;
-      return;
-    }
+    if (now < state.suppressUntil) { state.lastVideoPos = video.currentTime; return; }
     const expected = video.paused ? 0 : dt * (video.playbackRate || 1);
-    const delta = Math.abs((video.currentTime - state.lastVideoPos) - expected);
-    if (delta > 1.8 && state.connected) {
+    if (Math.abs((video.currentTime - state.lastVideoPos) - expected) > 1.8 && state.connected) {
       state.lastActorId = clientId;
       sendEvent("seek", myPlaybackPayload());
     }
     state.lastVideoPos = video.currentTime;
   }
 
-  /* Video local user event hooks */
   video.addEventListener("play", () => {
     if (!state.connected || performance.now() < state.suppressUntil) return;
     state.lastActorId = clientId;
@@ -1650,125 +1627,111 @@
   });
   video.addEventListener("seeked", () => {
     if (!state.connected || performance.now() < state.suppressUntil) return;
-    state.lastActorId = clientId;
-    state.lastVideoPos = video.currentTime;
+    state.lastActorId = clientId; state.lastVideoPos = video.currentTime;
     sendEvent("seek", myPlaybackPayload());
   });
 
-  /* Synchronized 3-2-1 Countdown */
+  function setLocalBuffering(isBuf) {
+    if (state.localBuffering === isBuf) return;
+    state.localBuffering = isBuf;
+    if (state.connected) sendEvent("buffering", myPlaybackPayload());
+    updateRadarUI();
+  }
+  video.addEventListener("waiting", () => {
+    if (!state.movieUrl) return;
+    clearTimeout(state.bufferWaitTimer);
+    state.bufferWaitTimer = setTimeout(() => setLocalBuffering(true), 700);
+  });
+  ["playing", "canplay", "pause"].forEach((ev) => {
+    video.addEventListener(ev, () => {
+      clearTimeout(state.bufferWaitTimer);
+      setLocalBuffering(false);
+    });
+  });
+
   function runCountdown(seconds, startPos, starterName) {
     clearInterval(state.countdownTimer);
-    const ov = $("countdownOverlay");
-    const numEl = $("countdownNum");
-    const subEl = $("countdownSub");
-
+    const ov = $("countdownOverlay"), numEl = $("countdownNum"), subEl = $("countdownSub");
     if (state.movieUrl) {
       state.suppressUntil = performance.now() + (seconds + 1.5) * 1000;
-      video.pause();
-      video.currentTime = startPos;
-      video.playbackRate = 1.0;
+      video.pause(); video.currentTime = startPos; video.playbackRate = 1.0;
     }
-
     let left = Math.max(1, Math.round(seconds));
     numEl.textContent = String(left);
     subEl.textContent = `${starterName} started a group countdown!`;
     ov.classList.add("active");
-
     state.countdownTimer = setInterval(() => {
       left -= 1;
-      if (left > 0) {
-        numEl.textContent = String(left);
-      } else {
+      if (left > 0) numEl.textContent = String(left);
+      else {
         clearInterval(state.countdownTimer);
-        numEl.textContent = "🎬";
-        subEl.textContent = "Enjoy the movie!";
-        if (state.movieUrl) {
-          video.play().catch(() => showToast("Tap play to start!"));
-        }
+        numEl.textContent = "🎬"; subEl.textContent = "Enjoy the movie!";
+        if (state.movieUrl) video.play().catch(() => showToast("Tap play to start!"));
         setTimeout(() => ov.classList.remove("active"), 700);
       }
     }, 1000);
   }
 
-  /* =========================================================================
-   * 6. MOVIE & SUBTITLE LOADING + AMBIENT GLOW
-   * ========================================================================= */
   function loadMovieFile(file) {
     if (!file) return;
-    if (state.movieUrl) URL.revokeObjectURL(state.movieUrl);
+    stopActiveTorrent(true);
+    if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
+    state.localFile = file;
+    state.sourceType = "local";
     state.movieUrl = URL.createObjectURL(file);
     state.movieName = file.name;
     video.src = state.movieUrl;
     video.pause();
     dropOverlay.classList.add("hidden");
     showToast(`Loaded: ${file.name}`);
-    addChat("sys", "", `Loaded movie: ${file.name}`);
+    addChat("sys", "", `Loaded local movie: ${file.name}`);
 
     if (file.name.toLowerCase().endsWith(".mkv")) {
-      setTimeout(() => {
-        if (state.movieName === file.name) {
-          warnBanner.innerHTML = `💡 <b>MKV tip:</b> Most MKVs play great here. If you hear no audio (Dolby AC3/DTS), Windows users can open <b>CineRoom-VLC.exe</b> with the same Room Code to sync in this exact room!`;
-          warnBanner.classList.add("show");
-        }
-      }, 600);
-    } else {
-      warnBanner.classList.remove("show");
-    }
+      warnBanner.innerHTML = `💡 <b>MKV tip:</b> If you hear no sound (Dolby AC3/DTS), Windows users can open <b>CineRoom-VLC.exe</b> with the same Room Code to sync in this exact room!`;
+      warnBanner.classList.add("show");
+    } else warnBanner.classList.remove("show");
 
     video.onloadedmetadata = () => {
       if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
-      renderMembers();
-      checkDurationMismatch();
+      renderMembers(); checkDurationMismatch(); updateRadarUI();
     };
   }
 
-  function srtToVtt(srtText) {
-    const clean = srtText.replace(/\r+/g, "").trim();
-    const converted = clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
-    return "WEBVTT\n\n" + converted;
+  function attachSubtitleText(name, rawText) {
+    const vtt = name.toLowerCase().endsWith(".vtt")
+      ? rawText
+      : "WEBVTT\n\n" + rawText.replace(/\r+/g, "").trim().replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+    if (state.subUrl) URL.revokeObjectURL(state.subUrl);
+    state.subUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+    Array.from(video.querySelectorAll("track")).forEach((t) => t.remove());
+    const track = document.createElement("track");
+    track.kind = "subtitles"; track.label = name; track.srclang = "en"; track.default = true; track.src = state.subUrl;
+    video.appendChild(track);
+    if (video.textTracks[0]) video.textTracks[0].mode = "showing";
+    showToast(`Subtitles loaded: ${name}`);
   }
 
   function loadSubtitleFile(file) {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || "");
-      const vtt = file.name.toLowerCase().endsWith(".vtt") ? text : srtToVtt(text);
-      if (state.subUrl) URL.revokeObjectURL(state.subUrl);
-      state.subUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
-      Array.from(video.querySelectorAll("track")).forEach((t) => t.remove());
-      const track = document.createElement("track");
-      track.kind = "subtitles";
-      track.label = file.name;
-      track.srclang = "en";
-      track.default = true;
-      track.src = state.subUrl;
-      video.appendChild(track);
-      if (video.textTracks[0]) video.textTracks[0].mode = "showing";
-      showToast(`Subtitles loaded: ${file.name}`);
-    };
+    reader.onload = () => attachSubtitleText(file.name, String(reader.result || ""));
     reader.readAsText(file);
   }
 
-  /* Lightweight Ambient Glow (samples 8x8 tiny canvas every 1.6s -> ~0% CPU) */
   const glowCanvas = document.createElement("canvas");
   glowCanvas.width = 8; glowCanvas.height = 8;
   const glowCtx = glowCanvas.getContext("2d", { willReadFrequently: true });
-  state.glowTimer = setInterval(() => {
+  setInterval(() => {
     if (!state.glowOn || !state.movieUrl || video.paused || video.readyState < 2) return;
     try {
       glowCtx.drawImage(video, 0, 0, 8, 8);
-      const data = glowCtx.getImageData(0, 0, 8, 8).data;
+      const d = glowCtx.getImageData(0, 0, 8, 8).data;
       let r = 0, g = 0, b = 0, c = 0;
-      for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i+1]; b += data[i+2]; c++; }
-      r = Math.round(r / c); g = Math.round(g / c); b = Math.round(b / c);
-      document.documentElement.style.setProperty("--glow", `rgba(${r}, ${g}, ${b}, 0.42)`);
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i+1]; b += d[i+2]; c++; }
+      document.documentElement.style.setProperty("--glow", `rgba(${Math.round(r/c)}, ${Math.round(g/c)}, ${Math.round(b/c)}, 0.42)`);
     } catch {}
   }, 1600);
 
-  /* =========================================================================
-   * 7. UI RENDERING & EVENT BINDINGS
-   * ========================================================================= */
   function setSyncBadge(text, cls) {
     const el = $("syncPill");
     el.textContent = `Sync: ${text}`;
@@ -1776,27 +1739,14 @@
   }
 
   function updateHeaderUI() {
-    const pill = $("connPill");
-    const txt = $("connText");
+    const pill = $("connPill"), txt = $("connText");
     const count = state.peers.size + 1;
     $("peopleCount").textContent = String(count);
-
     if (state.connected) {
-      if (state.peers.size > 0) {
-        pill.className = "pill online";
-        txt.textContent = `${count} in room • ${state.brokerLabel}`;
-      } else {
-        pill.className = "pill waiting";
-        txt.textContent = `Waiting for friends • ${state.brokerLabel}`;
-      }
-    } else if (state.connecting) {
-      pill.className = "pill waiting";
-      txt.textContent = "Connecting...";
-    } else {
-      pill.className = "pill";
-      txt.textContent = "Offline";
-      setSyncBadge("Waiting", "");
-    }
+      if (state.peers.size > 0) { pill.className = "pill online"; txt.textContent = `${count} in room • ${state.brokerLabel}`; }
+      else { pill.className = "pill waiting"; txt.textContent = `Waiting • ${state.brokerLabel}`; }
+    } else if (state.connecting) { pill.className = "pill waiting"; txt.textContent = "Connecting..."; }
+    else { pill.className = "pill"; txt.textContent = "Offline"; setSyncBadge("Waiting", ""); }
   }
 
   function checkDurationMismatch() {
@@ -1804,10 +1754,81 @@
     const myLen = Math.round(video.duration);
     for (const p of state.peers.values()) {
       if (p.length > 0 && Math.abs(myLen - p.length) > 5) {
-        warnBanner.innerHTML = `⚠️ <b>Duration mismatch:</b> Your movie differs from <b>${p.name}</b>'s by ${Math.abs(myLen - p.length)}s. Use the <b>Movie Offset</b> buttons in the Room tab if scenes don't match.`;
+        warnBanner.innerHTML = `⚠️ <b>Duration mismatch:</b> Your movie differs from <b>${p.name}</b>'s by ${Math.abs(myLen - p.length)}s. Use <b>Movie Offset</b> if scenes don't match.`;
         warnBanner.classList.add("show");
         return;
       }
+    }
+  }
+
+  function speedRating(pingMs, buffering, source, loadedPct) {
+    if (buffering) return { label: "⏳ Buffering", cls: "slow", isSlow: true };
+    if (pingMs != null && pingMs > 260) return { label: "🐢 Slow Internet", cls: "slow", isSlow: true };
+    if (source === "torrent" && loadedPct < 15) return { label: "🧲 Loading...", cls: "", isSlow: false };
+    if (pingMs != null && pingMs > 140) return { label: "👌 Good", cls: "", isSlow: false };
+    return { label: "🚀 Fast", cls: "fast", isSlow: false };
+  }
+
+  function updateRadarUI() {
+    if (!$("radarModal").classList.contains("open")) return;
+    const body = $("radarBody");
+    body.innerHTML = "";
+    const me = myPlaybackPayload();
+    const all = [
+      {
+        name: myName() + " (You)", color: myColor, platform: "web",
+        state: me.state, pos: me.pos, source: me.source, loadedPct: me.loadedPct,
+        bufferSec: me.bufferSec, downSpeed: me.downSpeed, pingMs: null, buffering: me.buffering,
+      },
+      ...Array.from(state.peers.values()).map((p) => ({
+        name: p.name, color: p.color, platform: p.platform,
+        state: p.state, pos: p.pos, source: p.source, loadedPct: p.loadedPct,
+        bufferSec: p.bufferSec, downSpeed: p.downSpeed, pingMs: p.pingMs, buffering: p.buffering,
+      })),
+    ];
+
+    for (const u of all) {
+      const rate = speedRating(u.pingMs, u.buffering, u.source, u.loadedPct);
+      const row = document.createElement("div");
+      row.className = "radar-row" + (rate.isSlow ? " is-slow" : "");
+
+      const top = document.createElement("div");
+      top.className = "radar-top";
+      const left = document.createElement("div");
+      left.style.cssText = "display:flex; align-items:center; gap:8px; font-weight:700; font-size:13.5px;";
+      const av = document.createElement("span");
+      av.className = "avatar"; av.style.cssText = `width:24px;height:24px;font-size:11px;background:${u.color};`;
+      av.textContent = u.name.slice(0, 1).toUpperCase();
+      left.append(av, document.createTextNode(u.name));
+
+      const badge = document.createElement("span");
+      badge.className = `badge ${rate.cls}`;
+      badge.textContent = rate.label;
+      top.append(left, badge);
+
+      const track = document.createElement("div");
+      track.className = "progress-track";
+      const fill = document.createElement("div");
+      fill.className = "progress-fill " + (rate.isSlow ? "slow" : u.loadedPct >= 95 ? "fast" : "");
+      fill.style.width = `${Math.max(0, Math.min(100, u.loadedPct || 0))}%`;
+      track.appendChild(fill);
+
+      const meta = document.createElement("div");
+      meta.className = "radar-meta";
+      const srcTxt = u.source === "local" ? "💾 Local File (100%)"
+        : u.source === "torrent" ? `🧲 Torrent ${u.loadedPct}% • ↓ ${fmtSpeed(u.downSpeed)}`
+        : "No movie loaded";
+      const netTxt = [
+        u.bufferSec > 0 ? `+${u.bufferSec}s buffered` : null,
+        u.pingMs != null ? `${Math.round(u.pingMs)}ms ping` : null,
+        u.state === "playing" ? `▶ ${fmtTime(u.pos)}` : u.state === "paused" ? `⏸ ${fmtTime(u.pos)}` : null,
+      ].filter(Boolean).join(" • ");
+      const s1 = document.createElement("span"); s1.textContent = srcTxt;
+      const s2 = document.createElement("span"); s2.textContent = netTxt;
+      meta.append(s1, s2);
+
+      row.append(top, track, meta);
+      body.appendChild(row);
     }
   }
 
@@ -1815,84 +1836,69 @@
     const list = $("membersList");
     list.innerHTML = "";
     const leaderId = getLeaderId();
+    const me = myPlaybackPayload();
 
-    const makeCard = ({ name, color, platform, mState, pos, ready, pingMs, isMe, isLeader }) => {
+    const makeCard = ({ name, color, platform, mState, pos, ready, pingMs, loadedPct, buffering, source, isMe, isLeader }) => {
       const card = document.createElement("div");
       card.className = "member-card";
+      const top = document.createElement("div");
+      top.className = "member-top";
       const av = document.createElement("div");
-      av.className = "avatar";
-      av.style.background = color;
-      av.textContent = (name || "?").slice(0, 1).toUpperCase();
-
+      av.className = "avatar"; av.style.background = color; av.textContent = (name || "?").slice(0, 1).toUpperCase();
       const info = document.createElement("div");
       info.className = "member-info";
       const nm = document.createElement("div");
-      nm.className = "member-name";
-      nm.textContent = name + (isMe ? " (You)" : "");
-      if (isLeader) {
-        const b = document.createElement("span");
-        b.className = "badge host";
-        b.textContent = "Leader";
-        nm.appendChild(b);
-      }
-      if (ready) {
-        const b = document.createElement("span");
-        b.className = "badge ready";
-        b.textContent = "Ready ✓";
-        nm.appendChild(b);
-      }
+      nm.className = "member-name"; nm.textContent = name + (isMe ? " (You)" : "");
+      if (isLeader) { const b = document.createElement("span"); b.className = "badge host"; b.textContent = "Leader"; nm.appendChild(b); }
+      if (ready) { const b = document.createElement("span"); b.className = "badge ready"; b.textContent = "Ready ✓"; nm.appendChild(b); }
+      if (buffering) { const b = document.createElement("span"); b.className = "badge slow"; b.textContent = "🐢 Buffering"; nm.appendChild(b); }
 
       const sub = document.createElement("div");
       sub.className = "member-sub";
-      const icon = platform === "vlc" ? "🖥️ VLC" : "🌐 Web";
+      const icon = platform === "vlc" ? "🖥️ VLC" : source === "torrent" ? `🧲 ${loadedPct}%` : "🌐 Web";
       const st = mState === "playing" ? `▶ ${fmtTime(pos)}` : mState === "paused" ? `⏸ ${fmtTime(pos)}` : "No movie";
       const ping = pingMs != null ? ` • ${Math.round(pingMs)}ms` : "";
       sub.textContent = `${icon} • ${st}${ping}`;
 
       info.append(nm, sub);
-      card.append(av, info);
+      top.append(av, info);
+      card.appendChild(top);
+
+      if (source === "torrent" || loadedPct > 0) {
+        const track = document.createElement("div");
+        track.className = "progress-track"; track.style.height = "4px";
+        const fill = document.createElement("div");
+        fill.className = "progress-fill " + (buffering ? "slow" : loadedPct >= 95 ? "fast" : "");
+        fill.style.width = `${Math.max(0, Math.min(100, loadedPct || 0))}%`;
+        track.appendChild(fill);
+        card.appendChild(track);
+      }
       list.appendChild(card);
     };
 
-    const mePayload = myPlaybackPayload();
     makeCard({
-      name: myName(),
-      color: myColor,
-      platform: "web",
-      mState: mePayload.state,
-      pos: mePayload.pos,
-      ready: state.ready,
-      pingMs: null,
-      isMe: true,
-      isLeader: leaderId === clientId,
+      name: myName(), color: myColor, platform: "web", mState: me.state, pos: me.pos,
+      ready: state.ready, pingMs: null, loadedPct: me.loadedPct, buffering: me.buffering,
+      source: me.source, isMe: true, isLeader: leaderId === clientId,
     });
 
     const nowSec = Date.now() / 1000;
     for (const p of state.peers.values()) {
       let livePos = p.pos;
       if (p.state === "playing" && p.sentAt > 0) {
-        const el = Math.min(5, Math.max(0, (nowSec + p.clockOffset) - p.sentAt));
-        livePos = p.pos + el * p.rate;
+        livePos = p.pos + Math.min(5, Math.max(0, (nowSec + p.clockOffset) - p.sentAt)) * p.rate;
       }
       makeCard({
-        name: p.name,
-        color: p.color,
-        platform: p.platform,
-        mState: p.state,
-        pos: livePos,
-        ready: p.ready,
-        pingMs: p.pingMs,
-        isMe: false,
-        isLeader: leaderId === p.id,
+        name: p.name, color: p.color, platform: p.platform, mState: p.state, pos: livePos,
+        ready: p.ready, pingMs: p.pingMs, loadedPct: p.loadedPct, buffering: p.buffering,
+        source: p.source, isMe: false, isLeader: leaderId === p.id,
       });
     }
   }
 
-  /* Bind Tabs */
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const tab = btn.dataset.tab;
-      state.activeTab = tab;
+      const tab = btn.dataset.tab; state.activeTab = tab;
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
       document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
       if (tab === "chat") $("unreadDot").classList.remove("show");
@@ -1900,48 +1906,73 @@
     });
   });
 
-  /* Room Controls */
-  $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
-  $("btnShowCode").addEventListener("click", () => {
-    const inp = $("inpCode");
-    inp.type = inp.type === "password" ? "text" : "password";
+  $("btnInviteTop").addEventListener("click", copyInviteLink);
+  $("btnInviteRoom").addEventListener("click", copyInviteLink);
+  $("inviteForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const nm = $("inpInviteName").value.trim();
+    if (!nm) return;
+    $("inpName").value = nm;
+    $("inviteModal").classList.remove("open");
+    connectRoom();
   });
+
+  $("btnRadar").addEventListener("click", () => { $("radarModal").classList.add("open"); updateRadarUI(); });
+  $("btnCloseRadar").addEventListener("click", () => $("radarModal").classList.remove("open"));
+  $("radarModal").addEventListener("click", (e) => { if (e.target === $("radarModal")) $("radarModal").classList.remove("open"); });
+  $("btnRadarSync").addEventListener("click", () => { $("radarModal").classList.remove("open"); $("btnSyncNow").click(); });
+
+  $("btnNudgeSlow").addEventListener("click", () => {
+    spawnReaction("🐢", "You");
+    if (state.connected) sendEvent("reaction", { emoji: "🐢" });
+    showToast("Sent a friendly 🐢 nudge!");
+  });
+  $("btnResumeAnyway").addEventListener("click", () => hideBlamePopup(true));
+
+  $("btnTorrentToggle").addEventListener("click", () => $("torrentBar").classList.toggle("open"));
+  $("btnTorrentBig").addEventListener("click", () => { $("torrentBar").classList.add("open"); $("inpMagnet").focus(); });
+  $("btnLoadMagnet").addEventListener("click", () => {
+    const val = $("inpMagnet").value.trim();
+    if (!val.startsWith("magnet:")) { showToast("Please paste a valid magnet:? link"); return; }
+    loadTorrentSource(val, { broadcast: true });
+  });
+  $("btnPickTorrent").addEventListener("click", () => $("fileTorrent").click());
+  $("fileTorrent").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    if (f) loadTorrentSource(f, { broadcast: true });
+  });
+  $("btnSeedLocal").addEventListener("click", seedLocalMovieP2P);
+  $("btnStopTorrent").addEventListener("click", () => { stopActiveTorrent(false); showToast("Torrent stopped"); });
+
+  $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
+  $("btnShowCode").addEventListener("click", () => { $("inpCode").type = $("inpCode").type === "password" ? "text" : "password"; });
   $("btnNewCode").addEventListener("click", () => {
     if (state.connected) { showToast("Disconnect first to change room code"); return; }
-    $("inpCode").value = genCode();
-    savePrefs();
+    $("inpCode").value = genCode(); savePrefs();
   });
   $("btnCopyCode").addEventListener("click", () => {
-    const code = $("inpCode").value.trim();
-    if (!code) return;
-    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+    const c = $("inpCode").value.trim();
+    if (c && navigator.clipboard) navigator.clipboard.writeText(c).catch(() => {});
     showToast("Room code copied!");
   });
 
-  /* Movie & Subtitle Pickers + Drag & Drop */
-  const openMovie = () => $("fileMovie").click();
-  const openSub = () => $("fileSub").click();
-  $("btnPick").addEventListener("click", openMovie);
-  $("btnPickBig").addEventListener("click", openMovie);
-  $("btnSub").addEventListener("click", openSub);
-  $("btnSubBig").addEventListener("click", openSub);
+  $("btnPick").addEventListener("click", () => $("fileMovie").click());
+  $("btnPickBig").addEventListener("click", () => $("fileMovie").click());
+  $("btnSub").addEventListener("click", () => $("fileSub").click());
+  $("btnSubBig").addEventListener("click", () => $("fileSub").click());
   $("fileMovie").addEventListener("change", (e) => loadMovieFile(e.target.files[0]));
   $("fileSub").addEventListener("change", (e) => loadSubtitleFile(e.target.files[0]));
 
-  ["dragenter", "dragover"].forEach((ev) => {
-    playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.add("dragover"); });
-  });
-  ["dragleave", "drop"].forEach((ev) => {
-    playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.remove("dragover"); });
-  });
+  ["dragenter", "dragover"].forEach((ev) => playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((ev) => playerShell.addEventListener(ev, (e) => { e.preventDefault(); dropOverlay.classList.remove("dragover"); }));
   playerShell.addEventListener("drop", (e) => {
     const file = e.dataTransfer && e.dataTransfer.files[0];
     if (!file) return;
-    if (/\.(srt|vtt)$/i.test(file.name)) loadSubtitleFile(file);
+    if (/\.torrent$/i.test(file.name)) loadTorrentSource(file, { broadcast: true });
+    else if (/\.(srt|vtt)$/i.test(file.name)) loadSubtitleFile(file);
     else loadMovieFile(file);
   });
 
-  /* Ready / Countdown / Sync Now */
   $("btnReady").addEventListener("click", () => {
     state.ready = !state.ready;
     $("btnReady").classList.toggle("btn-green", state.ready);
@@ -1949,41 +1980,32 @@
     if (state.connected) sendEvent("ready", { ready: state.ready });
     renderMembers();
   });
-
   $("btnCountdown").addEventListener("click", () => {
-    if (!state.movieUrl) { showToast("Pick a movie first!"); return; }
-    const startPos = video.currentTime || 0;
-    if (state.connected) {
-      state.lastActorId = clientId;
-      sendEvent("countdown", { seconds: 3, start_pos: startPos, sent_at: Date.now() / 1000 });
-    }
-    runCountdown(3, startPos, myName());
+    if (!state.movieUrl) { showToast("Pick a movie or load a torrent first!"); return; }
+    const pos = video.currentTime || 0;
+    if (state.connected) { state.lastActorId = clientId; sendEvent("countdown", { seconds: 3, start_pos: pos, sent_at: Date.now() / 1000 }); }
+    runCountdown(3, pos, myName());
   });
-
   $("btnSyncNow").addEventListener("click", () => {
     if (!state.movieUrl) { showToast("Pick a movie first!"); return; }
     const leaderId = getLeaderId();
     const targetPeer = state.peers.get(leaderId) || state.peers.values().next().value;
     if (!targetPeer || targetPeer.state === "idle") { showToast("No active peer playing yet"); return; }
     const nowSec = Date.now() / 1000;
-    const elapsed = targetPeer.state === "playing" ? Math.min(5, Math.max(0, (nowSec + targetPeer.clockOffset) - targetPeer.sentAt)) : 0;
-    const pos = Math.max(0, targetPeer.pos + elapsed * targetPeer.rate + state.offsetSec);
+    const el = targetPeer.state === "playing" ? Math.min(5, Math.max(0, (nowSec + targetPeer.clockOffset) - targetPeer.sentAt)) : 0;
+    const pos = Math.max(0, targetPeer.pos + el * targetPeer.rate + state.offsetSec);
     state.suppressUntil = performance.now() + 1800;
     state.lastActorId = targetPeer.id;
-    video.playbackRate = 1.0;
-    video.currentTime = pos;
-    if (targetPeer.state === "playing") video.play().catch(() => {});
-    else video.pause();
+    video.playbackRate = 1.0; video.currentTime = pos;
+    if (targetPeer.state === "playing") video.play().catch(() => {}); else video.pause();
     showToast(`Synced to ${targetPeer.name} (${fmtTime(pos)})`);
     setSyncBadge("In Sync", "online");
   });
 
-  /* Creative Toggles */
   $("btnTheater").addEventListener("click", () => $("workspace").classList.toggle("theater"));
   $("btnGlow").addEventListener("click", () => {
-    state.glowOn = !state.glowOn;
-    playerShell.classList.toggle("no-glow", !state.glowOn);
-    $("btnGlow").textContent = `✨ Glow: ${state.glowOn ? "On" : "Off"}`;
+    state.glowOn = !state.glowOn; playerShell.classList.toggle("no-glow", !state.glowOn);
+    $("btnGlow").textContent = state.glowOn ? "✨ Glow" : "✨ Off";
   });
   $("btnToggleReacts").addEventListener("click", () => {
     state.reactionsOn = !state.reactionsOn;
@@ -1997,67 +2019,47 @@
     $("btnSubSize").textContent = `Aa: ${lbl}`;
   });
 
-  /* Offset Controls */
   document.querySelectorAll("[data-offset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.offsetSec = Math.round(Math.max(-300, Math.min(300, state.offsetSec + Number(btn.dataset.offset))) * 10) / 10;
       $("lblOffset").textContent = `${state.offsetSec >= 0 ? "+" : ""}${state.offsetSec.toFixed(1)}s`;
     });
   });
-  $("btnResetOffset").addEventListener("click", () => {
-    state.offsetSec = 0;
-    $("lblOffset").textContent = "0.0s";
-  });
+  $("btnResetOffset").addEventListener("click", () => { state.offsetSec = 0; $("lblOffset").textContent = "0.0s"; });
 
-  /* Reactions & Chat */
   $("reactButtons").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-emoji]");
     if (!btn) return;
-    const emoji = btn.dataset.emoji;
-    spawnReaction(emoji, "You");
-    if (state.connected) sendEvent("reaction", { emoji });
+    const em = btn.dataset.emoji;
+    spawnReaction(em, "You");
+    if (state.connected) sendEvent("reaction", { emoji: em });
   });
-
   $("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("inpChat").value.trim();
     if (!text) return;
     if (!state.connected) { showToast("Connect to a room first to chat!"); return; }
-    sendEvent("chat", { text });
-    addChat("chat", myName(), text, myColor);
-    $("inpChat").value = "";
+    sendEvent("chat", { text }); addChat("chat", myName(), text, myColor); $("inpChat").value = "";
   });
 
-  /* Keyboard Shortcuts */
   document.addEventListener("keydown", (e) => {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (e.code === "Space" && state.movieUrl) {
-      e.preventDefault();
-      video.paused ? video.play().catch(() => {}) : video.pause();
-    } else if (e.key === "ArrowRight" && state.movieUrl) {
-      video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
-    } else if (e.key === "ArrowLeft" && state.movieUrl) {
-      video.currentTime = Math.max(0, video.currentTime - 5);
-    } else if (e.key.toLowerCase() === "f" && state.movieUrl) {
-      document.fullscreenElement ? document.exitFullscreen() : playerShell.requestFullscreen().catch(() => {});
-    } else if (e.key.toLowerCase() === "m") {
-      video.muted = !video.muted;
-    } else if (e.key.toLowerCase() === "t") {
-      $("workspace").classList.toggle("theater");
-    }
+    if (e.code === "Space" && state.movieUrl) { e.preventDefault(); video.paused ? video.play().catch(() => {}) : video.pause(); }
+    else if (e.key === "ArrowRight" && state.movieUrl) video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
+    else if (e.key === "ArrowLeft" && state.movieUrl) video.currentTime = Math.max(0, video.currentTime - 5);
+    else if (e.key.toLowerCase() === "f" && state.movieUrl) document.fullscreenElement ? document.exitFullscreen() : playerShell.requestFullscreen().catch(() => {});
+    else if (e.key.toLowerCase() === "m") video.muted = !video.muted;
+    else if (e.key.toLowerCase() === "t") $("workspace").classList.toggle("theater");
   });
 
-  window.addEventListener("beforeunload", () => {
-    savePrefs();
-    if (state.connected) sendEvent("bye", {});
-  });
-
-  /* Live UI refresh every 1s for peer timestamps */
+  window.addEventListener("beforeunload", () => { savePrefs(); if (state.connected) sendEvent("bye", {}); });
   setInterval(() => {
     if (state.activeTab === "people" && state.peers.size > 0) renderMembers();
+    if ($("radarModal").classList.contains("open")) updateRadarUI();
   }, 1000);
 
   loadPrefs();
+  checkInviteHashOnLoad();
   renderMembers();
 })();
 </script>
