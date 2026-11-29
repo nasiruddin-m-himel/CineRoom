@@ -139,7 +139,7 @@ class CineRoomHostApp:
         self.btn_copy = self._btn(url_row, "📋 Copy", self._copy_url)
         self.btn_copy.pack(side="right")
 
-        self.lbl_stats = tk.Label(c2, text="Zero signup, unlimited bandwidth, original movie quality.", bg=_CARD, fg=_MUTED, font=("Segoe UI", 8.5), anchor="w")
+        self.lbl_stats = tk.Label(c2, text="Zero signup, unlimited bandwidth, original movie quality.", bg=_CARD, fg=_MUTED, font=("Segoe UI", 9), anchor="w")
         self.lbl_stats.pack(fill="x")
 
         tk.Label(
@@ -147,7 +147,7 @@ class CineRoomHostApp:
             text="Keep this window open while watching. Closing it stops the stream immediately.",
             bg=_BG,
             fg=_MUTED,
-            font=("Segoe UI", 8.5),
+            font=("Segoe UI", 9),
             justify="center",
         ).pack(pady=(6, 0))
 
