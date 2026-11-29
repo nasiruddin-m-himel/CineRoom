@@ -1,5 +1,5 @@
 /* CineRoom Service Worker — Serves P2P WebRTC byte-range chunks straight from RAM */
-const MAX_RANGE_BYTES = 1048576; // 1 MB per HTTP 206 response
+const MAX_RANGE_BYTES = 524288; // 512 KB per HTTP 206 response
 
 self.addEventListener("install", () => {
   self.skipWaiting();
