@@ -68,6 +68,8 @@ class CineRoomVlcApp:
         self._connecting = False
         self._code_visible = False
         self._loaded_movie_name = ""
+        self._audio_sig: tuple[tuple[int, str], ...] = ()
+        self._sub_sig: tuple[tuple[int, str], ...] = ()
 
         self._setup_styles()
         self._build_ui()
@@ -200,6 +202,34 @@ class CineRoomVlcApp:
         self.lbl_duration_warn = tk.Label(vlc_card, text="", bg=_CARD, fg=_AMBER, font=("Segoe UI", 8, "bold"), anchor="w")
         self.lbl_duration_warn.pack(fill="x")
 
+        tracks_row = tk.Frame(vlc_card, bg=_CARD)
+        tracks_row.pack(fill="x", pady=(4, 4))
+        tk.Label(tracks_row, text="🔊 Audio", bg=_CARD, fg=_MUTED, font=("Segoe UI", 8, "bold")).pack(side="left", padx=(0, 4))
+        self.var_audio = tk.StringVar(value="Default")
+        self.combo_audio = ttk.Combobox(tracks_row, textvariable=self.var_audio, values=("Default",), state="readonly", width=16, style="Cine.TCombobox", font=("Segoe UI", 8))
+        self.combo_audio.pack(side="left", padx=(0, 8))
+        self.combo_audio.bind("<<ComboboxSelected>>", self._on_audio_selected)
+
+        tk.Label(tracks_row, text="💬 Subs", bg=_CARD, fg=_MUTED, font=("Segoe UI", 8, "bold")).pack(side="left", padx=(0, 4))
+        self.var_sub = tk.StringVar(value="Off")
+        self.combo_sub = ttk.Combobox(tracks_row, textvariable=self.var_sub, values=("Off",), state="readonly", width=16, style="Cine.TCombobox", font=("Segoe UI", 8))
+        self.combo_sub.pack(side="left", padx=(0, 6))
+        self.combo_sub.bind("<<ComboboxSelected>>", self._on_sub_selected)
+
+        self.var_sync_tracks = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            tracks_row,
+            text="Sync",
+            variable=self.var_sync_tracks,
+            command=self._on_sync_tracks_toggle,
+            bg=_CARD,
+            fg=_MUTED,
+            selectcolor=_INPUT_BG,
+            activebackground=_CARD,
+            activeforeground=_TEXT,
+            font=("Segoe UI", 8),
+        ).pack(side="right")
+
         ctrl_row = tk.Frame(vlc_card, bg=_CARD)
         ctrl_row.pack(fill="x", pady=(4, 6))
         self._make_btn(ctrl_row, "⏯ Play / Pause", self._on_play_pause, bold=True, pady=6).pack(side="left", fill="x", expand=True, padx=(0, 4))
@@ -320,6 +350,7 @@ class CineRoomVlcApp:
 
         transport = SyncTransport(room_code=code, display_name=name, broker_mode=rev_map.get(self.var_broker.get(), "auto"))
         engine = SyncEngine(self.vlc, transport, ui_queue=self.ui_queue)
+        engine.sync_tracks = bool(self.var_sync_tracks.get())
         transport.on_event = engine.handle_remote_event
         transport.on_status = engine.set_transport_status
         self.transport, self.engine = transport, engine
@@ -421,6 +452,33 @@ class CineRoomVlcApp:
         if self.engine is not None:
             self.engine.send_reaction(emoji)
 
+    def _on_audio_selected(self, _evt: Any = None) -> None:
+        idx = self.combo_audio.current()
+        if idx < 0:
+            return
+        if self.engine is not None:
+            self.engine.select_audio_track(idx, broadcast=True)
+        else:
+            st = self.vlc.get_status()
+            if 0 <= idx < len(st.audio_tracks):
+                self.vlc.set_audio_track(int(st.audio_tracks[idx]["id"]))
+
+    def _on_sub_selected(self, _evt: Any = None) -> None:
+        idx = self.combo_sub.current()
+        sub_idx = None if idx <= 0 else (idx - 1)
+        if self.engine is not None:
+            self.engine.select_subtitle_track(sub_idx, broadcast=True)
+        else:
+            st = self.vlc.get_status()
+            if sub_idx is None:
+                self.vlc.set_subtitle_track(-1)
+            elif 0 <= sub_idx < len(st.subtitle_tracks):
+                self.vlc.set_subtitle_track(int(st.subtitle_tracks[sub_idx]["id"]))
+
+    def _on_sync_tracks_toggle(self) -> None:
+        if self.engine is not None:
+            self.engine.sync_tracks = bool(self.var_sync_tracks.get())
+
     def _send_chat(self) -> None:
         txt = self.var_chat.get().strip()
         if txt and self.engine is not None and self.engine.send_chat(txt):
@@ -484,10 +542,30 @@ class CineRoomVlcApp:
             lt = f" ({format_hms(lv.length)})" if lv.length > 0 else ""
             self.lbl_movie_info.configure(text=f"Movie: {nm}{lt}", fg=_TEXT)
             my_line = f"You (VLC) • {lv.state.capitalize()} {format_hms(lv.pos)}" + (" • Ready ✓" if snap.ready else "")
+            a_sig = tuple((int(t["id"]), str(t["label"])) for t in lv.audio_tracks)
+            if a_sig != self._audio_sig:
+                self._audio_sig = a_sig
+                a_vals = [t["label"] for t in lv.audio_tracks] or ["Default"]
+                self.combo_audio.configure(values=a_vals)
+                self.combo_audio.current(0)
+            s_sig = tuple((int(t["id"]), str(t["label"])) for t in lv.subtitle_tracks)
+            if s_sig != self._sub_sig:
+                self._sub_sig = s_sig
+                s_vals = ["Off", *[t["label"] for t in lv.subtitle_tracks]]
+                self.combo_sub.configure(values=s_vals)
+                self.combo_sub.current(1 if lv.subtitle_tracks else 0)
         else:
             self.btn_subtitle.configure(state="disabled")
             self.lbl_movie_info.configure(text="No movie loaded yet", fg=_MUTED)
             my_line = "You (VLC) • No movie" + (" • Ready ✓" if snap.ready else "")
+            if self._audio_sig:
+                self._audio_sig = ()
+                self.combo_audio.configure(values=("Default",))
+                self.combo_audio.current(0)
+            if self._sub_sig:
+                self._sub_sig = ()
+                self.combo_sub.configure(values=("Off",))
+                self.combo_sub.current(0)
 
         lines = [my_line]
         mismatch = ""
