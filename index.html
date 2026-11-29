@@ -218,6 +218,16 @@
   }
   .p2p-banner.show { display: flex; }
 
+  /* Audio & Subtitle Tracks Strip */
+  .tracks-bar {
+    display: none; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 13px; padding: 8px 12px;
+  }
+  .tracks-bar.show { display: flex; }
+  .track-lbl { font-size: 12px; font-weight: 700; color: var(--muted); }
+  .track-sel { width: auto; min-width: 135px; max-width: 220px; padding: 5px 8px; font-size: 12px; }
+
   /* Controls Strip */
   .control-bar {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -415,6 +425,20 @@
       </div>
 
       <div id="warnBanner" class="warn-banner"></div>
+
+      <div id="tracksBar" class="tracks-bar">
+        <div class="ctrl-group">
+          <span class="track-lbl">🔊 Audio</span>
+          <select id="selAudio" class="input track-sel"><option value="0">Default</option></select>
+          <span class="track-lbl" style="margin-left:4px;">💬 Subs</span>
+          <select id="selSub" class="input track-sel"><option value="-1">Off</option></select>
+          <button id="btnExtractSubs" class="btn btn-sm btn-cyan" style="display:none;">⚡ Extract MKV Subs</button>
+        </div>
+        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
+          <input id="chkSyncTracks" type="checkbox" checked />
+          Sync tracks for everyone
+        </label>
+      </div>
 
       <div class="control-bar">
         <div class="ctrl-group">
@@ -875,6 +899,12 @@
     movieName: "",
     movieUrl: null,
     subUrl: null,
+    audioOptions: [], // [{ index, label, lang }]
+    subOptions: [],   // [{ index, label, lang, text, trackNum, codec, extracted }]
+    mkvMeta: null,    // { timestampScale, firstClusterPos, subTracks }
+    mkvExtracting: false,
+    selectedAudioIdx: 0,
+    selectedSubIdx: -1,
 
     // P2P Host state
     isHosting: false,
@@ -1731,7 +1761,12 @@
       return;
     }
     if (type === "sub_share" && msg.text && !state.localFile) {
-      attachSubtitleText(msg.name || "shared.srt", msg.text);
+      addOrUpdateSubOption({ label: msg.name || "Host Subtitles", lang: msg.lang || "", text: msg.text, select: true, broadcast: false });
+      return;
+    }
+
+    if (type === "track_change") {
+      applyRemoteTrackChange(msg, peer.name);
       return;
     }
 
@@ -1955,6 +1990,434 @@
     }, 1000);
   }
 
+  /* =========================================================================
+   * MATROSKA (MKV) TRACK PARSER, FAST SUB EXTRACTOR & TRACK SYNC
+   * ========================================================================= */
+  function readEbmlVint(buf, pos, keepMarker = false) {
+    if (pos >= buf.length) return null;
+    const b0 = buf[pos];
+    if (b0 === 0) return null;
+    let mask = 0x80, len = 1;
+    while ((b0 & mask) === 0 && len <= 8) { mask >>= 1; len++; }
+    if (len > 8 || pos + len > buf.length) return null;
+    let val = keepMarker ? b0 : (b0 & (mask - 1));
+    let allOnes = !keepMarker && ((b0 & (mask - 1)) === (mask - 1));
+    for (let i = 1; i < len; i++) {
+      val = val * 256 + buf[pos + i];
+      if (!keepMarker && buf[pos + i] !== 0xff) allOnes = false;
+    }
+    return { val, len, unknown: allOnes };
+  }
+
+  function readEbmlUint(buf, pos, len) {
+    let v = 0;
+    for (let i = 0; i < len; i++) v = v * 256 + buf[pos + i];
+    return v;
+  }
+
+  function readEbmlStr(buf, pos, len) {
+    return decUtf8(buf.subarray(pos, pos + len)).replace(/\0+$/g, "").trim();
+  }
+
+  function parseMkvTracksFromHeader(buf) {
+    let pos = 0, timestampScale = 1000000, firstClusterPos = -1;
+    const audioTracks = [], subTracks = [];
+
+    const parseTrackEntry = (start, end) => {
+      let p = start, trackNum = 0, trackType = 0, codec = "", lang = "", name = "";
+      while (p < end) {
+        const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+        const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+        const ds = p + idObj.len + szObj.len;
+        const de = Math.min(end, ds + szObj.val);
+        if (idObj.val === 0xd7) trackNum = readEbmlUint(buf, ds, de - ds);
+        else if (idObj.val === 0x83) trackType = readEbmlUint(buf, ds, de - ds);
+        else if (idObj.val === 0x86) codec = readEbmlStr(buf, ds, de - ds);
+        else if (idObj.val === 0x22b59c || idObj.val === 0x22b59d) { if (!lang) lang = readEbmlStr(buf, ds, de - ds); }
+        else if (idObj.val === 0x536e) name = readEbmlStr(buf, ds, de - ds);
+        p = de;
+      }
+      if (!trackNum) return;
+      const cleanLang = (lang && lang !== "und") ? lang : "";
+      const parts = [name, cleanLang ? cleanLang.toUpperCase() : "", codec.replace(/^[AS]_/, "")].filter(Boolean);
+      const label = parts.join(" • ") || `Track ${trackNum}`;
+      if (trackType === 2) {
+        audioTracks.push({ index: audioTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec });
+      } else if (trackType === 17) {
+        const isText = /^S_TEXT\//i.test(codec);
+        subTracks.push({ index: subTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec, isText });
+      }
+    };
+
+    const parseInfo = (start, end) => {
+      let p = start;
+      while (p < end) {
+        const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+        const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+        const ds = p + idObj.len + szObj.len;
+        const de = Math.min(end, ds + szObj.val);
+        if (idObj.val === 0x2ad7b1) timestampScale = readEbmlUint(buf, ds, de - ds) || 1000000;
+        p = de;
+      }
+    };
+
+    const parseTracks = (start, end) => {
+      let p = start;
+      while (p < end) {
+        const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+        const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+        const ds = p + idObj.len + szObj.len;
+        const de = Math.min(end, ds + szObj.val);
+        if (idObj.val === 0xae) parseTrackEntry(ds, de);
+        p = de;
+      }
+    };
+
+    while (pos < buf.length - 4) {
+      const idObj = readEbmlVint(buf, pos, true); if (!idObj) break;
+      const szObj = readEbmlVint(buf, pos + idObj.len, false); if (!szObj) break;
+      const ds = pos + idObj.len + szObj.len;
+      if (idObj.val === 0x18538067) { pos = ds; continue; } // Enter Segment
+      if (idObj.val === 0x1f43b675) { firstClusterPos = pos; break; }
+      const de = szObj.unknown ? buf.length : ds + szObj.val;
+      if (idObj.val === 0x1549a966) parseInfo(ds, Math.min(buf.length, de));
+      else if (idObj.val === 0x1654ae6b) parseTracks(ds, Math.min(buf.length, de));
+      if (szObj.unknown) break;
+      pos = de;
+    }
+    return { audioTracks, subTracks, timestampScale, firstClusterPos };
+  }
+
+  function cleanSubtitleLine(raw, codec) {
+    let txt = raw;
+    if (/ASS|SSA/i.test(codec)) {
+      const parts = raw.split(",");
+      if (parts.length >= 9) txt = parts.slice(8).join(",");
+      txt = txt.replace(/\{[^}]*\}/g, "");
+    }
+    return txt.replace(/\\N/g, "\n").replace(/\\n/g, "\n").replace(/\\h/g, " ").trim();
+  }
+
+  function fmtVttTs(ms) {
+    const t = Math.max(0, Math.round(ms));
+    const h = Math.floor(t / 3600000);
+    const m = Math.floor((t % 3600000) / 60000);
+    const s = Math.floor((t % 60000) / 1000);
+    const r = t % 1000;
+    return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}.${String(r).padStart(3,"0")}`;
+  }
+
+  async function extractMkvSubtitles(file, meta) {
+    if (!file || !meta || meta.firstClusterPos < 0) return {};
+    const textTracks = meta.subTracks.filter((t) => t.isText);
+    if (!textTracks.length) return {};
+
+    state.mkvExtracting = true;
+    $("btnExtractSubs").disabled = true;
+    $("btnExtractSubs").textContent = "⏳ Extracting MKV Subs...";
+
+    const trackMap = new Map(textTracks.map((t) => [t.trackNum, { track: t, cues: [] }]));
+    const WIN_SIZE = 4 * 1024 * 1024;
+    let winStart = -1, winBuf = new Uint8Array(0);
+
+    const ensureWin = async (offset, needBytes) => {
+      if (offset >= file.size) return null;
+      const endNeed = Math.min(file.size, offset + needBytes);
+      if (winStart < 0 || offset < winStart || endNeed > winStart + winBuf.length) {
+        winStart = offset;
+        const readLen = Math.min(file.size - offset, Math.max(needBytes, WIN_SIZE));
+        winBuf = new Uint8Array(await file.slice(offset, offset + readLen).arrayBuffer());
+      }
+      return offset - winStart;
+    };
+
+    const msScale = (meta.timestampScale || 1000000) / 1e6;
+    let pos = meta.firstClusterPos;
+    let clusterTsMs = 0;
+    let lastPct = -1;
+
+    while (pos < file.size - 4) {
+      const rel = await ensureWin(pos, 16);
+      if (rel === null) break;
+      const idObj = readEbmlVint(winBuf, rel, true); if (!idObj) break;
+      const szObj = readEbmlVint(winBuf, rel + idObj.len, false); if (!szObj) break;
+      const ds = pos + idObj.len + szObj.len;
+
+      const pct = Math.floor((pos / file.size) * 100);
+      if (pct >= lastPct + 10) {
+        lastPct = pct;
+        $("btnExtractSubs").textContent = `⏳ Extracting ${pct}%`;
+      }
+
+      if (idObj.val === 0x1f43b675) { // Cluster
+        pos = ds;
+        continue;
+      }
+      if (szObj.unknown) break;
+      const size = szObj.val;
+
+      if (idObj.val === 0xe7) { // Cluster Timestamp
+        const r2 = await ensureWin(ds, size);
+        if (r2 !== null) clusterTsMs = readEbmlUint(winBuf, r2, size) * msScale;
+      } else if (idObj.val === 0xa3) { // SimpleBlock
+        const r2 = await ensureWin(ds, Math.min(size, 12));
+        if (r2 !== null) {
+          const tv = readEbmlVint(winBuf, r2, false);
+          if (tv && trackMap.has(tv.val)) {
+            const rFull = await ensureWin(ds, size);
+            if (rFull !== null && size > tv.len + 3) {
+              const dv = new DataView(winBuf.buffer, winBuf.byteOffset + rFull, size);
+              const relTs = dv.getInt16(tv.len, false) * msScale;
+              const raw = decUtf8(winBuf.subarray(rFull + tv.len + 3, rFull + size));
+              const item = trackMap.get(tv.val);
+              const clean = cleanSubtitleLine(raw, item.track.codec);
+              if (clean) {
+                const startMs = clusterTsMs + relTs;
+                item.cues.push({ startMs, endMs: startMs + 3500, text: clean });
+              }
+            }
+          }
+        }
+      } else if (idObj.val === 0xa0) { // BlockGroup
+        const rPeek = await ensureWin(ds, Math.min(size, 64));
+        let maybeSub = false;
+        if (rPeek !== null) {
+          let gp = rPeek, gend = Math.min(winBuf.length, rPeek + size);
+          while (gp < gend) {
+            const gid = readEbmlVint(winBuf, gp, true); if (!gid) break;
+            const gsz = readEbmlVint(winBuf, gp + gid.len, false); if (!gsz) break;
+            const gds = gp + gid.len + gsz.len;
+            if (gid.val === 0xa1) {
+              const tv = readEbmlVint(winBuf, gds, false);
+              if (tv && trackMap.has(tv.val)) maybeSub = true;
+              break;
+            }
+            gp = gds + gsz.val;
+          }
+        }
+        if (maybeSub) {
+          const rFull = await ensureWin(ds, size);
+          if (rFull !== null) {
+            let gp = rFull, gend = Math.min(winBuf.length, rFull + size);
+            let matchedItem = null, startMs = 0, durMs = 3500, text = "";
+            while (gp < gend) {
+              const gid = readEbmlVint(winBuf, gp, true); if (!gid) break;
+              const gsz = readEbmlVint(winBuf, gp + gid.len, false); if (!gsz) break;
+              const gds = gp + gid.len + gsz.len;
+              const gde = Math.min(gend, gds + gsz.val);
+              if (gid.val === 0xa1) {
+                const tv = readEbmlVint(winBuf, gds, false);
+                if (tv && trackMap.has(tv.val) && gde > gds + tv.len + 3) {
+                  matchedItem = trackMap.get(tv.val);
+                  const dv = new DataView(winBuf.buffer, winBuf.byteOffset + gds, gde - gds);
+                  startMs = clusterTsMs + dv.getInt16(tv.len, false) * msScale;
+                  text = cleanSubtitleLine(decUtf8(winBuf.subarray(gds + tv.len + 3, gde)), matchedItem.track.codec);
+                }
+              } else if (gid.val === 0x9b) {
+                durMs = readEbmlUint(winBuf, gds, gde - gds) * msScale;
+              }
+              gp = gde;
+            }
+            if (matchedItem && text) matchedItem.cues.push({ startMs, endMs: startMs + Math.max(500, durMs), text });
+          }
+        }
+      }
+      pos = ds + size;
+    }
+
+    const results = {};
+    for (const [tNum, item] of trackMap.entries()) {
+      if (!item.cues.length) continue;
+      item.cues.sort((a, b) => a.startMs - b.startMs);
+      const lines = ["WEBVTT\n"];
+      for (const c of item.cues) {
+        lines.push(`${fmtVttTs(c.startMs)} --> ${fmtVttTs(c.endMs)}\n${c.text}\n`);
+      }
+      results[tNum] = lines.join("\n");
+    }
+
+    state.mkvExtracting = false;
+    $("btnExtractSubs").disabled = false;
+    $("btnExtractSubs").style.display = "none";
+    return results;
+  }
+
+  function refreshTrackSelectors() {
+    const bar = $("tracksBar");
+    const selA = $("selAudio");
+    const selS = $("selSub");
+
+    const hasAudio = state.audioOptions.length > 0;
+    const hasSubs = state.subOptions.length > 0;
+    bar.classList.toggle("show", Boolean(state.movieUrl));
+
+    selA.innerHTML = "";
+    if (!hasAudio) {
+      const opt = document.createElement("option");
+      opt.value = "0"; opt.textContent = "Default";
+      selA.appendChild(opt);
+    } else {
+      state.audioOptions.forEach((t, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = t.label;
+        selA.appendChild(opt);
+      });
+      selA.value = String(Math.min(state.selectedAudioIdx, state.audioOptions.length - 1));
+    }
+
+    selS.innerHTML = `<option value="-1">Off</option>`;
+    state.subOptions.forEach((s, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = s.text ? s.label : `${s.label} (needs extract)`;
+      selS.appendChild(opt);
+    });
+    selS.value = String(state.selectedSubIdx);
+    if (!hasSubs) selS.value = "-1";
+  }
+
+  function addOrUpdateSubOption({ label, lang = "", text, trackNum = null, select = true, broadcast = true }) {
+    let idx = trackNum != null
+      ? state.subOptions.findIndex((s) => s.trackNum === trackNum)
+      : state.subOptions.findIndex((s) => s.label === label);
+    if (idx >= 0) {
+      state.subOptions[idx].text = text;
+    } else {
+      state.subOptions.push({ index: state.subOptions.length, label, lang, text, trackNum });
+      idx = state.subOptions.length - 1;
+    }
+    if (select) applyLocalSubIndex(idx, broadcast);
+    else refreshTrackSelectors();
+  }
+
+  function applyLocalAudioIndex(idx, broadcast = true) {
+    state.selectedAudioIdx = idx;
+    const chosen = state.audioOptions[idx] || { index: idx, label: `Track ${idx + 1}`, lang: "" };
+    if (video.audioTracks && video.audioTracks.length > 0) {
+      for (let i = 0; i < video.audioTracks.length; i++) {
+        video.audioTracks[i].enabled = (i === idx);
+      }
+      showToast(`🔊 Audio: ${chosen.label}`);
+    } else if (state.audioOptions.length > 1) {
+      showToast(`🔊 Selected "${chosen.label}" (browsers lock MKV audio switching — VLC friends will switch!)`);
+    }
+    refreshTrackSelectors();
+    if (broadcast && state.connected && $("chkSyncTracks").checked) {
+      sendEvent("track_change", { kind: "audio", index: idx, label: chosen.label, lang: chosen.lang || "", disabled: false });
+    }
+  }
+
+  function applyLocalSubIndex(idx, broadcast = true) {
+    state.selectedSubIdx = idx;
+    if (idx < 0 || !state.subOptions[idx]) {
+      Array.from(video.textTracks || []).forEach((t) => { t.mode = "disabled"; });
+      refreshTrackSelectors();
+      if (broadcast && state.connected && $("chkSyncTracks").checked) {
+        sendEvent("track_change", { kind: "subtitle", index: -1, label: "Off", lang: "", disabled: true });
+      }
+      return;
+    }
+    const sub = state.subOptions[idx];
+    if (!sub.text) {
+      showToast("Extracting MKV subtitles first...");
+      runMkvSubtitleExtract(true);
+      return;
+    }
+    state.loadedSub = { name: sub.label, lang: sub.lang || "", text: sub.text };
+    attachSubtitleText(sub.label.endsWith(".vtt") ? sub.label : sub.label + ".vtt", sub.text);
+    if (state.isHosting && state.connected && sub.text.length <= 260000) {
+      sendEvent("sub_share", state.loadedSub);
+    }
+    refreshTrackSelectors();
+    if (broadcast && state.connected && $("chkSyncTracks").checked) {
+      sendEvent("track_change", { kind: "subtitle", index: idx, label: sub.label, lang: sub.lang || "", disabled: false });
+    }
+  }
+
+  function applyRemoteTrackChange(msg, peerName) {
+    if (!$("chkSyncTracks").checked) return;
+    const kind = msg.kind;
+    if (kind === "audio") {
+      if (!state.audioOptions.length) return;
+      let idx = state.audioOptions.findIndex((t) =>
+        (msg.lang && t.lang === msg.lang.toLowerCase()) ||
+        (msg.label && t.label.toLowerCase() === msg.label.toLowerCase())
+      );
+      if (idx < 0 && typeof msg.index === "number" && msg.index < state.audioOptions.length) idx = msg.index;
+      if (idx >= 0) {
+        applyLocalAudioIndex(idx, false);
+        addChat("sys", "", `🔊 ${peerName} switched audio to ${state.audioOptions[idx].label}`);
+      }
+    } else if (kind === "subtitle") {
+      if (msg.disabled) {
+        applyLocalSubIndex(-1, false);
+        addChat("sys", "", `💬 ${peerName} turned subtitles Off`);
+        showToast(`💬 ${peerName} turned subtitles Off`);
+        return;
+      }
+      let idx = state.subOptions.findIndex((s) =>
+        (msg.lang && s.lang && s.lang === msg.lang.toLowerCase()) ||
+        (msg.label && s.label.toLowerCase() === msg.label.toLowerCase())
+      );
+      if (idx < 0 && typeof msg.index === "number" && msg.index >= 0 && msg.index < state.subOptions.length) idx = msg.index;
+      if (idx >= 0) {
+        applyLocalSubIndex(idx, false);
+        addChat("sys", "", `💬 ${peerName} switched subtitles to ${state.subOptions[idx].label}`);
+      }
+    }
+  }
+
+  async function runMkvSubtitleExtract(autoSelectFirst = false) {
+    if (!state.localFile || !state.mkvMeta || state.mkvExtracting) return;
+    const extracted = await extractMkvSubtitles(state.localFile, state.mkvMeta);
+    let firstIdx = -1;
+    for (const t of state.mkvMeta.subTracks) {
+      if (extracted[t.trackNum]) {
+        addOrUpdateSubOption({ label: t.label, lang: t.lang, text: extracted[t.trackNum], trackNum: t.trackNum, select: false, broadcast: false });
+        if (firstIdx < 0) firstIdx = state.subOptions.findIndex((s) => s.trackNum === t.trackNum);
+      }
+    }
+    if (firstIdx >= 0) {
+      showToast("💬 MKV subtitles ready! Pick from 💬 Subs dropdown.");
+      if (autoSelectFirst || state.selectedSubIdx < 0) applyLocalSubIndex(firstIdx, false);
+    } else {
+      showToast("No text subtitles found (image PGS/VobSub subs aren't supported in browsers — use VLC).");
+    }
+  }
+
+  async function inspectLocalMkv(file) {
+    state.audioOptions = [];
+    state.subOptions = [];
+    state.selectedAudioIdx = 0;
+    state.selectedSubIdx = -1;
+    state.mkvMeta = null;
+    $("btnExtractSubs").style.display = "none";
+
+    if (!file || !file.name.toLowerCase().endsWith(".mkv")) {
+      refreshTrackSelectors();
+      return;
+    }
+    try {
+      const hdr = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
+      const meta = parseMkvTracksFromHeader(hdr);
+      state.mkvMeta = meta;
+      state.audioOptions = meta.audioTracks;
+      state.subOptions = meta.subTracks.filter((t) => t.isText).map((t) => ({
+        index: t.index, label: t.label, lang: t.lang, text: "", trackNum: t.trackNum,
+      }));
+      refreshTrackSelectors();
+
+      const hasTextSubs = state.subOptions.length > 0;
+      if (hasTextSubs && meta.firstClusterPos >= 0) {
+        $("btnExtractSubs").style.display = "inline-flex";
+        runMkvSubtitleExtract(true);
+      }
+    } catch {
+      refreshTrackSelectors();
+    }
+  }
+
   function loadMovieFile(file) {
     if (!file) return;
     if (state.isHosting) stopHostingMovie();
@@ -1977,9 +2440,18 @@
     } else warnBanner.classList.remove("show");
 
     video.onloadedmetadata = () => {
+      if (video.audioTracks && video.audioTracks.length > 0 && !state.audioOptions.length) {
+        state.audioOptions = Array.from(video.audioTracks).map((t, i) => ({
+          index: i,
+          label: [t.label, t.language ? t.language.toUpperCase() : ""].filter(Boolean).join(" • ") || `Audio ${i + 1}`,
+          lang: (t.language || "").toLowerCase(),
+        }));
+        refreshTrackSelectors();
+      }
       if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
       renderMembers(); checkDurationMismatch(); updateRadarUI();
     };
+    inspectLocalMkv(file);
   }
 
   function attachSubtitleText(name, rawText) {
@@ -2001,11 +2473,7 @@
     const reader = new FileReader();
     reader.onload = () => {
       const txt = String(reader.result || "");
-      state.loadedSub = { name: file.name, text: txt };
-      attachSubtitleText(file.name, txt);
-      if (state.isHosting && state.connected && txt.length <= 260000) {
-        sendEvent("sub_share", state.loadedSub);
-      }
+      addOrUpdateSubOption({ label: file.name, lang: "", text: txt, select: true, broadcast: true });
     };
     reader.readAsText(file);
   }
@@ -2227,6 +2695,9 @@
 
   $("btnHostStream").addEventListener("click", startHostingMovie);
   $("btnStopStream").addEventListener("click", () => { stopViewerStream(true); showToast("Disconnected from stream"); });
+  $("selAudio").addEventListener("change", (e) => applyLocalAudioIndex(parseInt(e.target.value, 10) || 0, true));
+  $("selSub").addEventListener("change", (e) => applyLocalSubIndex(parseInt(e.target.value, 10), true));
+  $("btnExtractSubs").addEventListener("click", () => runMkvSubtitleExtract(true));
 
   $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
   $("btnShowCode").addEventListener("click", () => { $("inpCode").type = $("inpCode").type === "password" ? "text" : "password"; });
