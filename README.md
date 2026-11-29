@@ -13,9 +13,13 @@
 - **Direct Host-to-Friend P2P File Streaming (In RAM):**
   - Have a movie file that your friend doesn't? Load your file, click **📡 Host Stream**, and your friend clicks **▶ Stream in RAM (No Download)**.
   - Sends original file byte-ranges directly peer-to-peer over WebRTC (`RTCDataChannel`) straight into your friend's browser RAM via Service Worker (`sw.js`)—**original quality, not screen sharing, instant seeking, and nothing saved to their disk**.
-- **MKV Audio & Subtitle Track Picker + Room-Wide Sync:**
+- **MKV Audio & Subtitle Track Picker + Room-Wide Sync & Sharing:**
   - Automatically reads embedded `.mkv` audio & text subtitle tracks (`.srt` / `.ass` / `.ssa` / `.vtt`) right in the browser and in **CineRoom-VLC.exe**.
-  - Switching audio or subtitles updates everyone else in the room automatically (when **Sync tracks for everyone** is checked), and hosts share extracted subtitles with streaming friends.
+  - Switching audio or subtitles updates everyone else in the room automatically, and loading/selecting `.srt` or extracted subtitles automatically shares them with friends in the room.
+- **Fullscreen Cinema HUD & Corner Overlays (`⛶ Fullscreen` or `F`):**
+  - **Paused-by Badge:** Shows `⏸️ Paused by <Name> • HH:MM:SS` right on screen whenever someone pauses.
+  - **Corner Chat Bubbles:** New chat messages float cleanly in the top-right corner for 6 seconds before fading away.
+  - **Low-Opacity Quick-Chat & Facebook-Live Reaction Slider:** Appears subtly in fullscreen (brightens on hover/tap) so everyone can text or tap floating emoji reactions with their name pill (`❤️ Maya`) without leaving fullscreen.
 - **📡 Buffer & Internet Speed Radar:** Click **Buffer & Speed** anytime to see how much each person has buffered/loaded, live upload/download speed, RAM cache size, ping (`ms`), and who has `🚀 Fast` vs `🐢 Slow Internet`.
 - **Smart Auto-Pause & Waiting Popup:** If someone's internet buffers or stalls, CineRoom automatically pauses everyone and pops up a waiting card showing **who is causing the pause**, their live buffer progress, a **🐢 Send Friendly Nudge** button, and **▶ Resume Anyway**—then resumes automatically once they're ready.
 - **End-to-End Encryption & Extras:** ChaCha20 + HMAC-SHA256 (`PBKDF2-HMAC-SHA256`) over TLS MQTT (`wss://broker.emqx.io:8084/mqtt` with `broker.hivemq.com` failover), **⏱️ 3-2-1 Countdown**, **Floating Reactions**, **✨ Ambient Cinema Glow**, and **Theater Mode**.
