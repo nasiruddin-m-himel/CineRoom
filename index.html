@@ -134,7 +134,7 @@
   .drop-overlay.dragover { outline: 3px dashed var(--accent); outline-offset: -12px; background: rgba(255, 94, 126, 0.12); }
   .drop-icon { font-size: 40px; }
   .drop-overlay h2 { font-size: 19px; font-weight: 700; }
-  .drop-overlay p { font-size: 13px; color: var(--muted); max-width: 440px; line-height: 1.45; }
+  .drop-overlay p { font-size: 13px; color: var(--muted); max-width: 450px; line-height: 1.45; }
 
   /* Floating Emoji Reactions */
   .reaction-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 8; }
@@ -171,7 +171,7 @@
   .countdown-sub { font-size: 14px; color: var(--text); margin-top: 4px; font-weight: 600; }
   @keyframes popIn { 0% { transform: scale(0.5); opacity: 0.2; } 40% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1); opacity: 0.9; } }
 
-  /* Creative Slow-Internet / Buffering Blame Popup over Video */
+  /* Slow-Internet / Buffering Blame Popup */
   .blame-overlay {
     position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(10, 12, 19, 0.74); backdrop-filter: blur(7px); z-index: 11; padding: 16px;
@@ -209,20 +209,14 @@
   }
   .player-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  /* Torrent Drawer Strip */
-  .torrent-bar {
-    display: none; flex-direction: column; gap: 8px;
-    background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(19, 23, 36, 0.98));
-    border: 1px solid rgba(139, 92, 246, 0.35); border-radius: 14px; padding: 11px 13px;
+  /* Direct P2P Host / Stream Banner */
+  .p2p-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(139, 92, 246, 0.14));
+    border: 1px solid rgba(56, 189, 248, 0.38); border-radius: 13px; padding: 9px 13px;
+    font-size: 12.5px;
   }
-  .torrent-bar.open { display: flex; }
-  .torrent-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .torrent-stats {
-    display: none; align-items: center; justify-content: space-between; gap: 10px;
-    font-size: 12px; color: #c4b5fd; flex-wrap: wrap;
-    background: rgba(10, 12, 19, 0.45); padding: 7px 10px; border-radius: 9px;
-  }
-  .torrent-stats.show { display: flex; }
+  .p2p-banner.show { display: flex; }
 
   /* Controls Strip */
   .control-bar {
@@ -360,7 +354,7 @@
       <div class="logo">🎬</div>
       <div>
         <h1>CineRoom</h1>
-        <small>Encrypted Watch Party • Local &amp; Torrent</small>
+        <small>Encrypted Watch Party • Local &amp; P2P RAM Stream</small>
       </div>
     </div>
     <div class="top-right">
@@ -379,12 +373,11 @@
 
         <div id="dropOverlay" class="drop-overlay">
           <div class="drop-icon">🍿</div>
-          <h2>Drop a movie, .torrent file, or pick from your device</h2>
-          <p>Play local <b>.mp4 / .mkv / .webm</b> files with zero buffering, OR paste a <b>Magnet / .torrent</b> link to stream together with everyone in the room!</p>
+          <h2>Drop your movie or pick a file</h2>
+          <p>Both have the file? Pick it locally for zero data use. Only <b>one</b> person has it? Host can click <b>📡 Host Stream</b> so friends stream original quality straight in RAM (zero download)!</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
-            <button id="btnPickBig" class="btn btn-primary">📂 Local Movie</button>
-            <button id="btnTorrentBig" class="btn btn-violet">🧲 Magnet / .torrent</button>
-            <button id="btnSubBig" class="btn">💬 +Subtitles</button>
+            <button id="btnPickBig" class="btn btn-primary">📂 Choose Movie File</button>
+            <button id="btnSubBig" class="btn">💬 +Subtitles (.srt)</button>
           </div>
         </div>
 
@@ -412,21 +405,12 @@
         </div>
       </div>
 
-      <div id="torrentBar" class="torrent-bar">
-        <div class="torrent-row">
-          <input id="inpMagnet" class="input" style="flex:1; min-width:180px;" placeholder="Paste magnet:?xt=urn:btih:... link (syncs to everyone in room!)" />
-          <button id="btnLoadMagnet" class="btn btn-violet btn-sm">🧲 Load for Everyone</button>
-          <button id="btnPickTorrent" class="btn btn-sm">📄 .torrent File</button>
-          <button id="btnSeedLocal" class="btn btn-sm btn-cyan" title="Share your currently loaded local movie file P2P with friends in this room">📡 Share My File P2P</button>
-        </div>
-        <div id="torrentStats" class="torrent-stats">
-          <span id="torrentStatText">🧲 Connecting to WebRTC peers...</span>
-          <div style="display:flex; gap:6px; align-items:center;">
-            <button id="btnStopTorrent" class="btn btn-sm">✖ Stop</button>
-          </div>
-        </div>
-        <div style="font-size:11px; color:var(--muted);">
-          💡 Anyone in the room can paste a magnet link or drop a <b>.torrent</b> file — it automatically loads for everyone! (Browser streaming uses WebRTC peers; or one friend can click <b>Share My File P2P</b> to stream their local file directly to everyone.)
+      <!-- Direct P2P Host / Stream Banner -->
+      <div id="p2pBanner" class="p2p-banner">
+        <span id="p2pBannerText">📡 Ready to stream</span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btnStreamFromHost" class="btn btn-sm btn-cyan" style="display:none;">▶ Stream in RAM (No Download)</button>
+          <button id="btnStopStream" class="btn btn-sm" style="display:none;">✖ Disconnect Stream</button>
         </div>
       </div>
 
@@ -435,7 +419,7 @@
       <div class="control-bar">
         <div class="ctrl-group">
           <button id="btnPick" class="btn btn-primary btn-sm">📂 Movie</button>
-          <button id="btnTorrentToggle" class="btn btn-violet btn-sm">🧲 Torrent</button>
+          <button id="btnHostStream" class="btn btn-violet btn-sm" title="Stream your local movie directly to friends' RAM in original quality (not screen share)">📡 Host Stream</button>
           <button id="btnSub" class="btn btn-sm">💬 +Sub</button>
           <button id="btnReady" class="btn btn-sm">✓ Ready</button>
           <button id="btnCountdown" class="btn btn-sm">⏱️ 3-2-1</button>
@@ -508,13 +492,14 @@
             <button class="btn btn-sm" id="btnResetOffset">Reset</button>
           </div>
           <p style="font-size:11.5px; color:var(--muted); line-height:1.35;">
-            Only needed if your copy of the movie has a slightly different intro length than your friends'.
+            Only needed if two local copies of the movie have slightly different intro lengths.
           </p>
         </div>
 
         <div class="card-box" style="font-size:11.5px; color:var(--muted); line-height:1.45;">
           <h3>Shortcuts &amp; Privacy</h3>
-          <div>🔒 End-to-end encrypted (ChaCha20 + HMAC-SHA256). Invite links keep the room code in the private <code>#hash</code> (never sent to servers).</div>
+          <div>🔒 End-to-end encrypted (ChaCha20 + HMAC-SHA256). Invite links keep the code in <code>#hash</code>.</div>
+          <div>📡 <b>Host Stream</b> sends original file pieces P2P to friends' RAM (zero compression, zero disk download).</div>
           <div>⌨️ <b>Space</b> Play/Pause • <b>←/→</b> ±5s • <b>F</b> Fullscreen • <b>T</b> Theater</div>
         </div>
       </div>
@@ -535,7 +520,6 @@
 
   <input id="fileMovie" type="file" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" hidden />
   <input id="fileSub" type="file" accept=".srt,.vtt" hidden />
-  <input id="fileTorrent" type="file" accept=".torrent,application/x-bittorrent" hidden />
 </div>
 
 <div id="inviteModal" class="modal-backdrop">
@@ -844,12 +828,17 @@
     emqx: { url: "wss://broker.emqx.io:8084/mqtt", label: "EMQX" },
     hivemq: { url: "wss://broker.hivemq.com:8884/mqtt", label: "HiveMQ" },
   };
-  const WEBRTC_TRACKERS = [
-    "wss://tracker.openwebtorrent.com",
-    "wss://tracker.btorrent.xyz",
-    "wss://tracker.webtorrent.dev",
-    "wss://tracker.fastcast.nz",
-  ];
+  const RTC_CFG = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+    ],
+  };
+  const CHUNK_FRAME_SIZE = 16384; // 16 KB DataChannel slices
+  const MAX_DC_BUFFER = 2 * 1024 * 1024;
+  const MAX_RAM_CACHE = 24 * 1024 * 1024;
+
   const COLORS = ["#ff5e7e", "#8b5cf6", "#2ed573", "#38bdf8", "#f59e0b", "#ec4899", "#14b8a6", "#f97316"];
   const WORDS = [
     "amber","aurora","berry","breeze","candle","cherry","cinema","cloud","clover","cocoa",
@@ -880,17 +869,31 @@
     secrets: null,
     brokerLabel: "",
 
-    sourceType: "none",
+    sourceType: "none", // none | local | p2p_stream
     localFile: null,
+    loadedSub: null, // { name, text }
     movieName: "",
     movieUrl: null,
     subUrl: null,
 
-    wtClient: null,
-    wtLoading: false,
-    activeTorrent: null,
-    activeMagnet: "",
-    activeTorrentId: "",
+    // P2P Host state
+    isHosting: false,
+    hostStreamId: "",
+    hostViewers: new Map(), // viewerId -> { pc, dc, queue, active }
+    hostBytesWindow: [], // [{ t, bytes }]
+
+    // P2P Friend Streamer state
+    swReady: false,
+    streamHostId: "",
+    streamHostName: "",
+    streamInfo: null, // { streamId, name, size, mime }
+    viewerPc: null,
+    viewerDc: null,
+    nextReqId: 1,
+    pendingReqs: new Map(), // reqId -> { chunks, received, total, resolve, reject, timer }
+    ramCache: new Map(), // "start-end" -> Uint8Array
+    ramCacheBytes: 0,
+    streamBytesWindow: [],
 
     ready: false,
     offsetSec: 0,
@@ -914,7 +917,6 @@
     hbTimer: null,
     pingTimer: null,
     pollTimer: null,
-    wtStatTimer: null,
     countdownTimer: null,
     reconnectTimer: null,
   };
@@ -922,6 +924,12 @@
   const fmtTime = (sec) => {
     const s = Math.max(0, Math.floor(sec || 0));
     return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((v) => String(v).padStart(2, "0")).join(":");
+  };
+  const fmtSize = (bytes) => {
+    if (!bytes) return "0 MB";
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
   const fmtSpeed = (bps) => {
     if (!bps || bps < 1024) return `${Math.round(bps || 0)} B/s`;
@@ -937,6 +945,22 @@
     const m = Math.floor(s.length / 2);
     return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
+  const guessMime = (name) => {
+    const l = (name || "").toLowerCase();
+    if (l.endsWith(".webm")) return "video/webm";
+    if (l.endsWith(".mkv")) return "video/x-matroska";
+    if (l.endsWith(".mov")) return "video/quicktime";
+    return "video/mp4";
+  };
+
+  function calcRateBps(win) {
+    const now = performance.now();
+    while (win.length && now - win[0].t > 2500) win.shift();
+    if (!win.length) return 0;
+    const sum = win.reduce((a, b) => a + b.bytes, 0);
+    const span = Math.max(0.5, (now - win[0].t) / 1000);
+    return Math.round(sum / span);
+  }
 
   let toastTimer = null;
   function showToast(text) {
@@ -944,7 +968,7 @@
     el.textContent = text;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
   }
 
   function addChat(type, author, text, color) {
@@ -999,64 +1023,356 @@
       }
     } catch {}
 
-    if (state.sourceType === "torrent" && state.activeTorrent) {
+    if (state.sourceType === "p2p_stream" && state.streamInfo) {
+      const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
+      const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
       return {
-        source: "torrent",
-        loadedPct: Math.round((state.activeTorrent.progress || 0) * 100),
-        downSpeed: Math.round(state.activeTorrent.downloadSpeed || 0),
-        upSpeed: Math.round(state.activeTorrent.uploadSpeed || 0),
-        wtPeers: state.activeTorrent.numPeers || 0,
+        source: "p2p_stream",
+        loadedPct: pct,
+        downSpeed: calcRateBps(state.streamBytesWindow),
+        upSpeed: 0,
+        ramMB: Number((state.ramCacheBytes / (1024 * 1024)).toFixed(1)),
         bufferSec: Number(bufferAhead.toFixed(1)),
       };
     }
     if (state.sourceType === "local" && state.movieUrl) {
       return {
-        source: "local",
+        source: state.isHosting ? "p2p_host" : "local",
         loadedPct: 100,
         downSpeed: 0,
-        upSpeed: 0,
-        wtPeers: 0,
+        upSpeed: state.isHosting ? calcRateBps(state.hostBytesWindow) : 0,
+        ramMB: 0,
         bufferSec: Number(bufferAhead.toFixed(1)),
       };
     }
-    return { source: "none", loadedPct: 0, downSpeed: 0, upSpeed: 0, wtPeers: 0, bufferSec: 0 };
+    return { source: "none", loadedPct: 0, downSpeed: 0, upSpeed: 0, ramMB: 0, bufferSec: 0 };
   }
 
-  function ensureWebTorrent() {
-    if (window.WebTorrent) {
-      if (!state.wtClient) state.wtClient = new window.WebTorrent();
-      return Promise.resolve(state.wtClient);
+  /* =========================================================================
+   * SERVICE WORKER REGISTRATION & IN-RAM LRU CACHE
+   * ========================================================================= */
+  async function ensureServiceWorker() {
+    if (!("serviceWorker" in navigator)) return false;
+    if (window.location.protocol === "file:") return false;
+    try {
+      const reg = await navigator.serviceWorker.register("./sw.js");
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      state.swReady = Boolean(navigator.serviceWorker.controller || reg.active);
+      return state.swReady;
+    } catch {
+      return false;
     }
-    return new Promise((resolve, reject) => {
-      if (state.wtLoading) return reject(new Error("WebTorrent is still loading..."));
-      state.wtLoading = true;
-      showToast("Loading WebTorrent engine...");
-      const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/webtorrent@1.9.7/webtorrent.min.js";
-      s.onload = () => {
-        state.wtLoading = false;
-        if (window.WebTorrent) {
-          state.wtClient = new window.WebTorrent();
-          resolve(state.wtClient);
-        } else reject(new Error("WebTorrent failed to initialize."));
-      };
-      s.onerror = () => {
-        state.wtLoading = false;
-        reject(new Error("Could not load WebTorrent script (check internet)."));
-      };
-      document.head.appendChild(s);
+  }
+
+  function clearRamCache() {
+    state.ramCache.clear();
+    state.ramCacheBytes = 0;
+    for (const req of state.pendingReqs.values()) {
+      clearTimeout(req.timer);
+      req.reject(new Error("Stream closed"));
+    }
+    state.pendingReqs.clear();
+  }
+
+  function putRamCache(start, end, bytes) {
+    const key = `${start}-${end}`;
+    if (state.ramCache.has(key)) {
+      state.ramCacheBytes -= state.ramCache.get(key).byteLength;
+      state.ramCache.delete(key);
+    }
+    state.ramCache.set(key, bytes);
+    state.ramCacheBytes += bytes.byteLength;
+    while (state.ramCacheBytes > MAX_RAM_CACHE && state.ramCache.size > 1) {
+      const oldest = state.ramCache.keys().next().value;
+      const oldArr = state.ramCache.get(oldest);
+      state.ramCache.delete(oldest);
+      state.ramCacheBytes -= oldArr.byteLength;
+    }
+  }
+
+  function getFromRamCache(start, end) {
+    const exact = state.ramCache.get(`${start}-${end}`);
+    if (exact) return exact;
+    for (const [k, arr] of state.ramCache.entries()) {
+      const [cs, ce] = k.split("-").map(Number);
+      if (start >= cs && end <= ce) {
+        return arr.slice(start - cs, end - cs + 1);
+      }
+    }
+    return null;
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", async (event) => {
+      const msg = event.data;
+      if (!msg || msg.type !== "CINEROOM_READ_RANGE" || !event.ports[0]) return;
+      const port = event.ports[0];
+      try {
+        if (!state.streamInfo || msg.streamId !== state.streamInfo.streamId) {
+          port.postMessage({ error: "Stream mismatch" });
+          return;
+        }
+        const cached = getFromRamCache(msg.start, msg.end);
+        if (cached) {
+          const copy = cached.slice().buffer;
+          port.postMessage(copy, [copy]);
+          return;
+        }
+        const bytes = await requestRangeFromHost(msg.start, msg.end);
+        putRamCache(msg.start, msg.end, bytes);
+        const out = bytes.slice().buffer;
+        port.postMessage(out, [out]);
+      } catch (err) {
+        port.postMessage({ error: String(err && err.message ? err.message : err) });
+      }
     });
   }
 
-  function stopActiveTorrent(keepVideo = false) {
-    clearInterval(state.wtStatTimer);
-    if (state.activeTorrent) {
-      try { state.activeTorrent.destroy(); } catch {}
-      state.activeTorrent = null;
+  /* =========================================================================
+   * DIRECT WEBRTC P2P HOST & STREAMER (ORIGINAL FILE IN RAM)
+   * ========================================================================= */
+  function startHostingMovie() {
+    if (!state.localFile) {
+      showToast("Pick a local movie file first!");
+      return;
     }
-    state.activeMagnet = "";
-    $("torrentStats").classList.remove("show");
-    if (!keepVideo && state.sourceType === "torrent") {
+    if (!state.connected) {
+      showToast("Connect to a room first!");
+      return;
+    }
+    if (state.isHosting) {
+      stopHostingMovie();
+      return;
+    }
+    state.isHosting = true;
+    state.hostStreamId = toHex(randomBytes(6));
+    $("btnHostStream").classList.add("btn-green");
+    $("btnHostStream").textContent = "📡 Hosting ON";
+    sendEvent("host_movie", {
+      streamId: state.hostStreamId,
+      name: state.localFile.name,
+      size: state.localFile.size,
+      mime: guessMime(state.localFile.name),
+    });
+    if (state.loadedSub && state.loadedSub.text.length <= 260000) {
+      sendEvent("sub_share", state.loadedSub);
+    }
+    addChat("sys", "", `📡 You are hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) in original quality!`);
+    showToast("📡 Hosting active — friends can now stream in RAM!");
+    updateP2PBanner();
+  }
+
+  function stopHostingMovie() {
+    state.isHosting = false;
+    state.hostStreamId = "";
+    for (const v of state.hostViewers.values()) {
+      try { v.dc && v.dc.close(); } catch {}
+      try { v.pc && v.pc.close(); } catch {}
+    }
+    state.hostViewers.clear();
+    $("btnHostStream").classList.remove("btn-green");
+    $("btnHostStream").textContent = "📡 Host Stream";
+    if (state.connected) sendEvent("host_stop", {});
+    updateP2PBanner();
+  }
+
+  function waitDcDrain(dc) {
+    return new Promise((resolve) => {
+      if (dc.bufferedAmount <= MAX_DC_BUFFER || dc.readyState !== "open") return resolve();
+      const check = () => {
+        if (dc.bufferedAmount <= MAX_DC_BUFFER / 2 || dc.readyState !== "open") resolve();
+        else setTimeout(check, 20);
+      };
+      setTimeout(check, 20);
+    });
+  }
+
+  async function processViewerQueue(viewer) {
+    if (viewer.sending) return;
+    viewer.sending = true;
+    try {
+      while (viewer.queue.length && viewer.dc && viewer.dc.readyState === "open") {
+        const { reqId, start, end } = viewer.queue.shift();
+        if (!state.isHosting || !state.localFile) break;
+        const sliceBlob = state.localFile.slice(start, end + 1);
+        const buf = new Uint8Array(await sliceBlob.arrayBuffer());
+        const total = buf.byteLength;
+        for (let off = 0; off < total; off += CHUNK_FRAME_SIZE) {
+          if (viewer.dc.readyState !== "open") break;
+          if (viewer.dc.bufferedAmount > MAX_DC_BUFFER) await waitDcDrain(viewer.dc);
+          const part = buf.subarray(off, Math.min(total, off + CHUNK_FRAME_SIZE));
+          const frame = new Uint8Array(12 + part.byteLength);
+          const dv = new DataView(frame.buffer);
+          dv.setUint32(0, reqId, false);
+          dv.setUint32(4, off, false);
+          dv.setUint32(8, total, false);
+          frame.set(part, 12);
+          viewer.dc.send(frame);
+          state.hostBytesWindow.push({ t: performance.now(), bytes: part.byteLength });
+        }
+      }
+    } catch {}
+    viewer.sending = false;
+  }
+
+  async function handleHostRtcOffer(msg) {
+    if (!state.isHosting || !state.localFile) return;
+    const viewerId = msg.sender;
+    const old = state.hostViewers.get(viewerId);
+    if (old) {
+      try { old.dc && old.dc.close(); } catch {}
+      try { old.pc && old.pc.close(); } catch {}
+    }
+
+    const pc = new RTCPeerConnection(RTC_CFG);
+    const viewer = { pc, dc: null, queue: [], sending: false };
+    state.hostViewers.set(viewerId, viewer);
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) sendEvent("rtc_ice", { target: viewerId, candidate: ev.candidate });
+    };
+    pc.onconnectionstatechange = () => {
+      if (["failed", "closed", "disconnected"].includes(pc.connectionState)) {
+        updateP2PBanner();
+      }
+    };
+    pc.ondatachannel = (ev) => {
+      const dc = ev.channel;
+      dc.binaryType = "arraybuffer";
+      viewer.dc = dc;
+      dc.onopen = () => { updateP2PBanner(); showToast(`📡 ${msg.name || "Friend"} connected to stream!`); };
+      dc.onmessage = (m) => {
+        try {
+          const req = JSON.parse(m.data);
+          if (req && req.op === "req") {
+            viewer.queue.push(req);
+            processViewerQueue(viewer);
+          }
+        } catch {}
+      };
+      dc.onclose = () => updateP2PBanner();
+    };
+
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendEvent("rtc_answer", { target: viewerId, sdp: pc.localDescription });
+  }
+
+  function requestRangeFromHost(start, end) {
+    return new Promise((resolve, reject) => {
+      if (!state.viewerDc || state.viewerDc.readyState !== "open") {
+        return reject(new Error("Host P2P channel not open"));
+      }
+      const reqId = state.nextReqId++;
+      const total = end - start + 1;
+      const timer = setTimeout(() => {
+        state.pendingReqs.delete(reqId);
+        reject(new Error("Host chunk request timed out"));
+      }, 22000);
+      state.pendingReqs.set(reqId, {
+        buf: new Uint8Array(total),
+        received: 0,
+        total,
+        resolve,
+        reject,
+        timer,
+      });
+      state.viewerDc.send(JSON.stringify({ op: "req", reqId, start, end }));
+    });
+  }
+
+  function handleStreamFrame(arrayBuf) {
+    if (!(arrayBuf instanceof ArrayBuffer) || arrayBuf.byteLength < 12) return;
+    const dv = new DataView(arrayBuf);
+    const reqId = dv.getUint32(0, false);
+    const offset = dv.getUint32(4, false);
+    const totalLen = dv.getUint32(8, false);
+    const pending = state.pendingReqs.get(reqId);
+    if (!pending) return;
+
+    const payload = new Uint8Array(arrayBuf, 12);
+    if (offset + payload.byteLength <= pending.buf.byteLength) {
+      pending.buf.set(payload, offset);
+      pending.received += payload.byteLength;
+      state.streamBytesWindow.push({ t: performance.now(), bytes: payload.byteLength });
+    }
+    if (pending.received >= totalLen || pending.received >= pending.total) {
+      clearTimeout(pending.timer);
+      state.pendingReqs.delete(reqId);
+      pending.resolve(pending.buf);
+    }
+  }
+
+  async function startStreamingFromHost(hostPeer) {
+    if (!hostPeer || !hostPeer.hosting) return;
+    if (window.location.protocol === "file:") {
+      warnBanner.innerHTML = `⚠️ <b>RAM Streaming requires the web link:</b> Open <b>https://nasiruddin.me/CineRoom/</b> in your browser (local <code>file://</code> pages don't support Service Workers).`;
+      warnBanner.classList.add("show");
+      showToast("Open https://nasiruddin.me/CineRoom/ to stream in RAM!");
+      return;
+    }
+
+    const okSw = await ensureServiceWorker();
+    if (!okSw) {
+      showToast("Could not start Service Worker for RAM streaming.");
+      return;
+    }
+
+    stopViewerStream(false);
+    const info = hostPeer.hosting;
+    state.streamHostId = hostPeer.id;
+    state.streamHostName = hostPeer.name;
+    state.streamInfo = { ...info };
+    showToast(`📡 Connecting P2P to ${hostPeer.name}...`);
+    updateP2PBanner();
+
+    const pc = new RTCPeerConnection(RTC_CFG);
+    const dc = pc.createDataChannel("cineroom-bytes", { ordered: true });
+    dc.binaryType = "arraybuffer";
+    state.viewerPc = pc;
+    state.viewerDc = dc;
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) sendEvent("rtc_ice", { target: hostPeer.id, candidate: ev.candidate });
+    };
+    dc.onmessage = (ev) => handleStreamFrame(ev.data);
+    dc.onopen = () => {
+      state.sourceType = "p2p_stream";
+      state.movieName = info.name;
+      const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
+      state.movieUrl = streamUrl;
+      video.src = streamUrl;
+      video.pause();
+      dropOverlay.classList.add("hidden");
+      showToast(`📡 Streaming "${info.name}" in RAM from ${hostPeer.name}!`);
+      addChat("sys", "", `📡 Streaming "${info.name}" (${fmtSize(info.size)}) in RAM from ${hostPeer.name}.`);
+      updateP2PBanner();
+      if (info.name.toLowerCase().endsWith(".mkv")) {
+        warnBanner.innerHTML = `💡 <b>MKV notice:</b> Video is streaming directly from ${hostPeer.name} in original quality. If your browser has no audio on this MKV (Dolby AC3/DTS), use MP4/WebM or watch with a local file in VLC.`;
+        warnBanner.classList.add("show");
+      } else warnBanner.classList.remove("show");
+    };
+    dc.onclose = () => {
+      if (state.sourceType === "p2p_stream") showToast("Host stream disconnected.");
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    sendEvent("rtc_offer", { target: hostPeer.id, sdp: pc.localDescription });
+  }
+
+  function stopViewerStream(clearVideo = true) {
+    clearRamCache();
+    if (state.viewerDc) { try { state.viewerDc.close(); } catch {} state.viewerDc = null; }
+    if (state.viewerPc) { try { state.viewerPc.close(); } catch {} state.viewerPc = null; }
+    state.streamHostId = "";
+    state.streamHostName = "";
+    state.streamInfo = null;
+    if (clearVideo && state.sourceType === "p2p_stream") {
       state.sourceType = "none";
       state.movieUrl = null;
       state.movieName = "";
@@ -1064,134 +1380,55 @@
       video.load();
       dropOverlay.classList.remove("hidden");
     }
+    updateP2PBanner();
   }
 
-  function appendTrackersToMagnet(magnet) {
-    let out = magnet.trim();
-    for (const tr of WEBRTC_TRACKERS) {
-      const enc = encodeURIComponent(tr);
-      if (!out.includes(enc) && !out.includes(tr)) out += `&tr=${enc}`;
-    }
-    return out;
-  }
+  function updateP2PBanner() {
+    const banner = $("p2pBanner");
+    const txt = $("p2pBannerText");
+    const btnStream = $("btnStreamFromHost");
+    const btnStop = $("btnStopStream");
 
-  async function loadTorrentSource(source, { broadcast = true } = {}) {
-    try {
-      const wt = await ensureWebTorrent();
-      stopActiveTorrent(true);
-      $("torrentBar").classList.add("open");
-      $("torrentStats").classList.add("show");
-      $("torrentStatText").textContent = "🧲 Finding WebRTC peers & torrent metadata...";
-      dropOverlay.classList.add("hidden");
-
-      const opts = { announce: WEBRTC_TRACKERS };
-      const input = typeof source === "string" ? appendTrackersToMagnet(source) : source;
-
-      wt.add(input, opts, (torrent) => {
-        state.activeTorrent = torrent;
-        state.activeMagnet = appendTrackersToMagnet(torrent.magnetURI);
-        state.activeTorrentId = torrent.infoHash;
-        state.sourceType = "torrent";
-        $("inpMagnet").value = state.activeMagnet;
-
-        const videoFiles = torrent.files.filter((f) => /\.(mp4|webm|mkv|mov|m4v|ogv)$/i.test(f.name));
-        const targetFile = (videoFiles.length ? videoFiles : torrent.files).sort((a, b) => b.length - a.length)[0];
-        if (!targetFile) {
-          showToast("No playable video found inside torrent");
-          return;
-        }
-
-        state.movieName = targetFile.name;
-        state.movieUrl = "torrent://" + torrent.infoHash;
-        addChat("sys", "", `🧲 Loaded torrent: ${targetFile.name}`);
-        showToast(`🧲 Streaming: ${targetFile.name}`);
-
-        const subFile = torrent.files.find((f) => /\.(srt|vtt)$/i.test(f.name));
-        if (subFile && subFile.getBuffer) {
-          subFile.getBuffer((err, buf) => {
-            if (!err && buf) attachSubtitleText(subFile.name, new TextDecoder().decode(buf));
-          });
-        }
-
-        targetFile.renderTo(video, { autoplay: false }, (err) => {
-          if (err) showToast("Torrent stream warning: " + err.message);
-        });
-
-        if (broadcast && state.connected) {
-          sendEvent("torrent_change", {
-            magnet: state.activeMagnet,
-            infoHash: torrent.infoHash,
-            name: targetFile.name,
-            sent_at: Date.now() / 1000,
-          });
-        }
-
-        clearInterval(state.wtStatTimer);
-        state.wtStatTimer = setInterval(() => {
-          if (!state.activeTorrent) return;
-          const pct = Math.round((torrent.progress || 0) * 100);
-          const peers = torrent.numPeers || 0;
-          const ds = fmtSpeed(torrent.downloadSpeed);
-          const us = fmtSpeed(torrent.uploadSpeed);
-          $("torrentStatText").textContent =
-            peers === 0 && pct < 100
-              ? `🧲 ${targetFile.name} • ${pct}% • 0 WebRTC peers (needs WebRTC seeder or friend clicking Share My File P2P)`
-              : `🧲 ${targetFile.name} • ${pct}% loaded • ↓ ${ds} • ↑ ${us} • ${peers} peer${peers === 1 ? "" : "s"}`;
-        }, 1000);
-      });
-    } catch (err) {
-      showToast(err.message || "Could not load torrent");
-      addChat("sys", "", `Torrent error: ${err.message || err}`);
-    }
-  }
-
-  async function seedLocalMovieP2P() {
-    if (!state.localFile) {
-      showToast("Pick a local movie file first, then click Share My File P2P!");
+    if (state.isHosting && state.localFile) {
+      const viewers = Array.from(state.hostViewers.values()).filter((v) => v.dc && v.dc.readyState === "open").length;
+      const up = fmtSpeed(calcRateBps(state.hostBytesWindow));
+      banner.classList.add("show");
+      txt.textContent = `📡 Hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) • ↑ ${up} • ${viewers} friend${viewers === 1 ? "" : "s"} streaming`;
+      btnStream.style.display = "none";
+      btnStop.style.display = "none";
       return;
     }
-    try {
-      const wt = await ensureWebTorrent();
-      stopActiveTorrent(true);
-      $("torrentBar").classList.add("open");
-      $("torrentStats").classList.add("show");
-      $("torrentStatText").textContent = `📡 Preparing "${state.localFile.name}" for P2P sharing...`;
 
-      wt.seed(state.localFile, { announce: WEBRTC_TRACKERS }, (torrent) => {
-        state.activeTorrent = torrent;
-        state.activeMagnet = appendTrackersToMagnet(torrent.magnetURI);
-        state.activeTorrentId = torrent.infoHash;
-        $("inpMagnet").value = state.activeMagnet;
-        showToast("📡 Sharing movie P2P with everyone in room!");
-        addChat("sys", "", `📡 You are seeding "${state.localFile.name}" P2P to the room!`);
-
-        if (state.connected) {
-          sendEvent("torrent_change", {
-            magnet: state.activeMagnet,
-            infoHash: torrent.infoHash,
-            name: state.localFile.name,
-            sent_at: Date.now() / 1000,
-          });
-        }
-
-        clearInterval(state.wtStatTimer);
-        state.wtStatTimer = setInterval(() => {
-          if (!state.activeTorrent) return;
-          const peers = torrent.numPeers || 0;
-          const us = fmtSpeed(torrent.uploadSpeed);
-          $("torrentStatText").textContent = `📡 Seeding "${state.localFile.name}" • 100% • ↑ ${us} • ${peers} friend${peers === 1 ? "" : "s"} connected`;
-        }, 1000);
-      });
-    } catch (err) {
-      showToast(err.message || "Could not start P2P seeding");
+    if (state.sourceType === "p2p_stream" && state.streamInfo) {
+      const ds = fmtSpeed(calcRateBps(state.streamBytesWindow));
+      const ram = (state.ramCacheBytes / (1024 * 1024)).toFixed(1);
+      banner.classList.add("show");
+      txt.textContent = `📡 Streaming "${state.streamInfo.name}" from ${state.streamHostName} in RAM • ↓ ${ds} • ${ram} MB in RAM`;
+      btnStream.style.display = "none";
+      btnStop.style.display = "inline-flex";
+      return;
     }
+
+    const hostPeer = Array.from(state.peers.values()).find((p) => p.hosting && p.hosting.streamId);
+    if (hostPeer) {
+      banner.classList.add("show");
+      txt.textContent = `📡 ${hostPeer.name} is hosting "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download!`;
+      btnStream.style.display = "inline-flex";
+      btnStream.onclick = () => startStreamingFromHost(hostPeer);
+      btnStop.style.display = "none";
+      return;
+    }
+
+    banner.classList.remove("show");
   }
 
+  /* =========================================================================
+   * INVITE LINKS & PREFERENCES
+   * ========================================================================= */
   function buildInviteLink() {
     const code = $("inpCode").value.trim();
     if (!code) return "";
-    const base = window.location.href.split("#")[0];
-    return `${base}#room=${encodeURIComponent(code)}`;
+    return `${window.location.href.split("#")[0]}#room=${encodeURIComponent(code)}`;
   }
 
   function copyInviteLink() {
@@ -1203,8 +1440,7 @@
   }
 
   function checkInviteHashOnLoad() {
-    const hash = window.location.hash || "";
-    const m = hash.match(/room=([^&]+)/i);
+    const m = (window.location.hash || "").match(/room=([^&]+)/i);
     if (m && m[1]) {
       const code = decodeURIComponent(m[1]).trim();
       if (code) {
@@ -1234,6 +1470,9 @@
     } catch {}
   }
 
+  /* =========================================================================
+   * CONNECTION, SYNC & BUFFER RADAR
+   * ========================================================================= */
   const myName = () => $("inpName").value.trim() || "Guest";
 
   function sendEvent(type, extra = {}) {
@@ -1260,8 +1499,14 @@
       loadedPct: buf.loadedPct,
       bufferSec: buf.bufferSec,
       downSpeed: buf.downSpeed,
-      activeMagnet: state.activeMagnet || "",
-      activeTorrentId: state.activeTorrentId || "",
+      upSpeed: buf.upSpeed,
+      ramMB: buf.ramMB,
+      hosting: state.isHosting && state.localFile ? {
+        streamId: state.hostStreamId,
+        name: state.localFile.name,
+        size: state.localFile.size,
+        mime: guessMime(state.localFile.name),
+      } : null,
       sent_at: Date.now() / 1000,
     };
   }
@@ -1332,6 +1577,8 @@
   function disconnectRoom(silent = false) {
     clearTimeout(state.reconnectTimer);
     stopLoops();
+    if (state.isHosting) stopHostingMovie();
+    stopViewerStream(false);
     if (state.connected) sendEvent("bye", {});
     if (state.mqtt) { state.mqtt.close(); state.mqtt = null; }
     state.connected = false; state.connecting = false;
@@ -1339,7 +1586,7 @@
     hideBlamePopup(false);
     $("btnConnect").textContent = "Connect to Room";
     $("btnConnect").disabled = false;
-    updateHeaderUI(); renderMembers();
+    updateHeaderUI(); renderMembers(); updateP2PBanner();
     if (!silent) addChat("sys", "", "Disconnected from room.");
   }
 
@@ -1348,6 +1595,7 @@
     state.hbTimer = setInterval(() => {
       if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
       pruneOfflinePeers();
+      updateP2PBanner();
       updateRadarUI();
       checkSlowPeerBlame();
     }, 2500);
@@ -1368,7 +1616,7 @@
         changed = true;
       }
     }
-    if (changed) { updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame(); }
+    if (changed) { updateHeaderUI(); renderMembers(); updateP2PBanner(); checkDurationMismatch(); checkSlowPeerBlame(); }
   }
 
   function getOrCreatePeer(msg) {
@@ -1378,7 +1626,8 @@
         id: msg.sender, name: msg.name || "Friend", color: msg.color || "#38bdf8",
         platform: msg.platform || "web", state: "idle", pos: 0, rate: 1, filename: "",
         length: 0, ready: false, buffering: false, source: "none", loadedPct: 0,
-        bufferSec: 0, downSpeed: 0, sentAt: 0, lastSeen: performance.now(),
+        bufferSec: 0, downSpeed: 0, upSpeed: 0, ramMB: 0, hosting: null,
+        sentAt: 0, lastSeen: performance.now(),
         pingMs: null, clockOffset: 0, rttSamples: [], offsetSamples: [],
       };
       state.peers.set(msg.sender, p);
@@ -1412,17 +1661,23 @@
     if (typeof msg.loadedPct === "number") peer.loadedPct = msg.loadedPct;
     if (typeof msg.bufferSec === "number") peer.bufferSec = msg.bufferSec;
     if (typeof msg.downSpeed === "number") peer.downSpeed = msg.downSpeed;
+    if (typeof msg.upSpeed === "number") peer.upSpeed = msg.upSpeed;
+    if (typeof msg.ramMB === "number") peer.ramMB = msg.ramMB;
+    if ("hosting" in msg) peer.hosting = msg.hosting || null;
     if (typeof msg.sent_at === "number") peer.sentAt = msg.sent_at;
   }
 
-  function handleRemoteEvent(msg) {
+  async function handleRemoteEvent(msg) {
     const { peer, isNew } = getOrCreatePeer(msg);
     const type = msg.type;
 
     if (type === "bye") {
       state.peers.delete(msg.sender);
+      const hv = state.hostViewers.get(msg.sender);
+      if (hv) { try { hv.pc.close(); } catch {} state.hostViewers.delete(msg.sender); }
+      if (state.streamHostId === msg.sender) stopViewerStream(false);
       addChat("sys", "", `${peer.name} left the room.`);
-      updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame();
+      updateHeaderUI(); renderMembers(); updateP2PBanner(); checkDurationMismatch(); checkSlowPeerBlame();
       return;
     }
     if (isNew && type !== "hello") addChat("sys", "", `${peer.name} joined the room.`);
@@ -1452,9 +1707,53 @@
       addChat("sys", "", `${peer.name} joined the room.`);
       updatePeerFields(peer, msg);
       sendEvent("heartbeat", myPlaybackPayload());
-      updateHeaderUI(); renderMembers();
+      if (state.isHosting && state.loadedSub && state.loadedSub.text.length <= 260000) {
+        sendEvent("sub_share", state.loadedSub);
+      }
+      updateHeaderUI(); renderMembers(); updateP2PBanner();
       return;
     }
+
+    if (type === "host_movie") {
+      peer.hosting = { streamId: msg.streamId, name: msg.name, size: msg.size, mime: msg.mime };
+      addChat("sys", "", `📡 ${peer.name} is hosting "${msg.name}" (${fmtSize(msg.size)})!`);
+      showToast(`📡 ${peer.name} started hosting "${msg.name}"!`);
+      updateP2PBanner();
+      return;
+    }
+    if (type === "host_stop") {
+      peer.hosting = null;
+      if (state.streamHostId === msg.sender) {
+        stopViewerStream(false);
+        showToast(`${peer.name} stopped hosting the stream.`);
+      }
+      updateP2PBanner();
+      return;
+    }
+    if (type === "sub_share" && msg.text && !state.localFile) {
+      attachSubtitleText(msg.name || "shared.srt", msg.text);
+      return;
+    }
+
+    /* Direct WebRTC Signaling */
+    if (type === "rtc_offer" && msg.target === clientId) {
+      handleHostRtcOffer(msg).catch(() => {});
+      return;
+    }
+    if (type === "rtc_answer" && msg.target === clientId && state.viewerPc) {
+      try { await state.viewerPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)); } catch {}
+      return;
+    }
+    if (type === "rtc_ice" && msg.target === clientId) {
+      const targetPc = state.isHosting
+        ? (state.hostViewers.get(msg.sender) && state.hostViewers.get(msg.sender).pc)
+        : (state.streamHostId === msg.sender ? state.viewerPc : null);
+      if (targetPc && msg.candidate) {
+        try { await targetPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+      }
+      return;
+    }
+
     if (type === "chat") { if (msg.text) addChat("chat", peer.name, String(msg.text), peer.color); return; }
     if (type === "reaction") { if (msg.emoji) { spawnReaction(msg.emoji, peer.name); addChat("sys", "", `${peer.name} reacted ${msg.emoji}`); } return; }
     if (type === "ready") { peer.ready = Boolean(msg.ready); addChat("sys", "", `${peer.name} is ${peer.ready ? "Ready ✓" : "not ready"}`); renderMembers(); return; }
@@ -1463,23 +1762,12 @@
       runCountdown(Number(msg.seconds || 3), Math.max(0, Number(msg.start_pos || 0) + state.offsetSec), peer.name);
       return;
     }
-
-    if (type === "torrent_change" && msg.magnet) {
-      if (msg.infoHash && msg.infoHash === state.activeTorrentId) return;
-      addChat("sys", "", `🧲 ${peer.name} loaded torrent: ${msg.name || "Movie"}`);
-      showToast(`🧲 ${peer.name} switched movie to ${msg.name || "new torrent"}`);
-      loadTorrentSource(msg.magnet, { broadcast: false });
-      return;
-    }
-
     if (type === "buffering") {
       updatePeerFields(peer, msg);
       peer.buffering = Boolean(msg.buffering);
-      checkSlowPeerBlame();
-      renderMembers(); updateRadarUI();
+      checkSlowPeerBlame(); renderMembers(); updateRadarUI();
       return;
     }
-
     if (type === "play" || type === "pause" || type === "seek") {
       updatePeerFields(peer, msg);
       state.lastActorId = msg.sender;
@@ -1487,15 +1775,10 @@
       renderMembers();
       return;
     }
-
     if (type === "heartbeat") {
       updatePeerFields(peer, msg);
-      if (msg.activeMagnet && !state.movieUrl && msg.activeTorrentId !== state.activeTorrentId) {
-        addChat("sys", "", `🧲 Syncing active room torrent from ${peer.name}...`);
-        loadTorrentSource(msg.activeMagnet, { broadcast: false });
-      }
       maybeCorrectDrift(msg, peer);
-      updateHeaderUI(); renderMembers(); checkDurationMismatch(); checkSlowPeerBlame();
+      updateHeaderUI(); renderMembers(); updateP2PBanner(); checkDurationMismatch(); checkSlowPeerBlame();
     }
   }
 
@@ -1516,8 +1799,8 @@
       const spd = slowPeer.downSpeed ? ` • ↓ ${fmtSpeed(slowPeer.downSpeed)}` : "";
       const png = slowPeer.pingMs ? ` • ${Math.round(slowPeer.pingMs)}ms ping` : "";
       $("blameTitle").textContent = `⏸️ Hold your popcorn — waiting for ${slowPeer.name}!`;
-      $("blameDesc").textContent = `🐢 ${slowPeer.name}'s internet is causing a quick pause (${quip}). Loaded: ${pct}%${spd}${png}`;
-      $("blameBar").style.width = `${Math.max(8, pct)}%`;
+      $("blameDesc").textContent = `🐢 ${slowPeer.name}'s internet is causing a quick pause (${quip}). Buffered: ${slowPeer.bufferSec || 0}s${spd}${png}`;
+      $("blameBar").style.width = `${Math.max(10, pct)}%`;
       $("blameOverlay").classList.add("active");
 
       if (autoPause && state.movieUrl && !video.paused) {
@@ -1674,7 +1957,8 @@
 
   function loadMovieFile(file) {
     if (!file) return;
-    stopActiveTorrent(true);
+    if (state.isHosting) stopHostingMovie();
+    stopViewerStream(false);
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
     state.localFile = file;
     state.sourceType = "local";
@@ -1685,6 +1969,7 @@
     dropOverlay.classList.add("hidden");
     showToast(`Loaded: ${file.name}`);
     addChat("sys", "", `Loaded local movie: ${file.name}`);
+    updateP2PBanner();
 
     if (file.name.toLowerCase().endsWith(".mkv")) {
       warnBanner.innerHTML = `💡 <b>MKV tip:</b> If you hear no sound (Dolby AC3/DTS), Windows users can open <b>CineRoom-VLC.exe</b> with the same Room Code to sync in this exact room!`;
@@ -1714,7 +1999,14 @@
   function loadSubtitleFile(file) {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => attachSubtitleText(file.name, String(reader.result || ""));
+    reader.onload = () => {
+      const txt = String(reader.result || "");
+      state.loadedSub = { name: file.name, text: txt };
+      attachSubtitleText(file.name, txt);
+      if (state.isHosting && state.connected && txt.length <= 260000) {
+        sendEvent("sub_share", state.loadedSub);
+      }
+    };
     reader.readAsText(file);
   }
 
@@ -1761,10 +2053,10 @@
     }
   }
 
-  function speedRating(pingMs, buffering, source, loadedPct) {
+  function speedRating(pingMs, buffering, source, bufferSec) {
     if (buffering) return { label: "⏳ Buffering", cls: "slow", isSlow: true };
     if (pingMs != null && pingMs > 260) return { label: "🐢 Slow Internet", cls: "slow", isSlow: true };
-    if (source === "torrent" && loadedPct < 15) return { label: "🧲 Loading...", cls: "", isSlow: false };
+    if (source === "p2p_stream" && bufferSec < 3) return { label: "📡 Buffering RAM...", cls: "", isSlow: false };
     if (pingMs != null && pingMs > 140) return { label: "👌 Good", cls: "", isSlow: false };
     return { label: "🚀 Fast", cls: "fast", isSlow: false };
   }
@@ -1776,19 +2068,21 @@
     const me = myPlaybackPayload();
     const all = [
       {
-        name: myName() + " (You)", color: myColor, platform: "web",
+        name: myName() + " (You)", color: myColor,
         state: me.state, pos: me.pos, source: me.source, loadedPct: me.loadedPct,
-        bufferSec: me.bufferSec, downSpeed: me.downSpeed, pingMs: null, buffering: me.buffering,
+        bufferSec: me.bufferSec, downSpeed: me.downSpeed, upSpeed: me.upSpeed,
+        ramMB: me.ramMB, pingMs: null, buffering: me.buffering,
       },
       ...Array.from(state.peers.values()).map((p) => ({
-        name: p.name, color: p.color, platform: p.platform,
+        name: p.name, color: p.color,
         state: p.state, pos: p.pos, source: p.source, loadedPct: p.loadedPct,
-        bufferSec: p.bufferSec, downSpeed: p.downSpeed, pingMs: p.pingMs, buffering: p.buffering,
+        bufferSec: p.bufferSec, downSpeed: p.downSpeed, upSpeed: p.upSpeed,
+        ramMB: p.ramMB, pingMs: p.pingMs, buffering: p.buffering,
       })),
     ];
 
     for (const u of all) {
-      const rate = speedRating(u.pingMs, u.buffering, u.source, u.loadedPct);
+      const rate = speedRating(u.pingMs, u.buffering, u.source, u.bufferSec);
       const row = document.createElement("div");
       row.className = "radar-row" + (rate.isSlow ? " is-slow" : "");
 
@@ -1815,8 +2109,9 @@
 
       const meta = document.createElement("div");
       meta.className = "radar-meta";
-      const srcTxt = u.source === "local" ? "💾 Local File (100%)"
-        : u.source === "torrent" ? `🧲 Torrent ${u.loadedPct}% • ↓ ${fmtSpeed(u.downSpeed)}`
+      const srcTxt = u.source === "p2p_host" ? `📡 Hosting File (100%) • ↑ ${fmtSpeed(u.upSpeed)}`
+        : u.source === "local" ? "💾 Local File (100%)"
+        : u.source === "p2p_stream" ? `🧠 RAM Stream (${u.ramMB || 0} MB cached) • ↓ ${fmtSpeed(u.downSpeed)}`
         : "No movie loaded";
       const netTxt = [
         u.bufferSec > 0 ? `+${u.bufferSec}s buffered` : null,
@@ -1850,12 +2145,13 @@
       const nm = document.createElement("div");
       nm.className = "member-name"; nm.textContent = name + (isMe ? " (You)" : "");
       if (isLeader) { const b = document.createElement("span"); b.className = "badge host"; b.textContent = "Leader"; nm.appendChild(b); }
+      if (source === "p2p_host") { const b = document.createElement("span"); b.className = "badge fast"; b.textContent = "📡 Host"; nm.appendChild(b); }
       if (ready) { const b = document.createElement("span"); b.className = "badge ready"; b.textContent = "Ready ✓"; nm.appendChild(b); }
       if (buffering) { const b = document.createElement("span"); b.className = "badge slow"; b.textContent = "🐢 Buffering"; nm.appendChild(b); }
 
       const sub = document.createElement("div");
       sub.className = "member-sub";
-      const icon = platform === "vlc" ? "🖥️ VLC" : source === "torrent" ? `🧲 ${loadedPct}%` : "🌐 Web";
+      const icon = platform === "vlc" ? "🖥️ VLC" : source === "p2p_stream" ? "🧠 RAM Stream" : "🌐 Web";
       const st = mState === "playing" ? `▶ ${fmtTime(pos)}` : mState === "paused" ? `⏸ ${fmtTime(pos)}` : "No movie";
       const ping = pingMs != null ? ` • ${Math.round(pingMs)}ms` : "";
       sub.textContent = `${icon} • ${st}${ping}`;
@@ -1864,11 +2160,11 @@
       top.append(av, info);
       card.appendChild(top);
 
-      if (source === "torrent" || loadedPct > 0) {
+      if (loadedPct > 0 && source === "p2p_stream") {
         const track = document.createElement("div");
         track.className = "progress-track"; track.style.height = "4px";
         const fill = document.createElement("div");
-        fill.className = "progress-fill " + (buffering ? "slow" : loadedPct >= 95 ? "fast" : "");
+        fill.className = "progress-fill " + (buffering ? "slow" : "fast");
         fill.style.width = `${Math.max(0, Math.min(100, loadedPct || 0))}%`;
         track.appendChild(fill);
         card.appendChild(track);
@@ -1929,20 +2225,8 @@
   });
   $("btnResumeAnyway").addEventListener("click", () => hideBlamePopup(true));
 
-  $("btnTorrentToggle").addEventListener("click", () => $("torrentBar").classList.toggle("open"));
-  $("btnTorrentBig").addEventListener("click", () => { $("torrentBar").classList.add("open"); $("inpMagnet").focus(); });
-  $("btnLoadMagnet").addEventListener("click", () => {
-    const val = $("inpMagnet").value.trim();
-    if (!val.startsWith("magnet:")) { showToast("Please paste a valid magnet:? link"); return; }
-    loadTorrentSource(val, { broadcast: true });
-  });
-  $("btnPickTorrent").addEventListener("click", () => $("fileTorrent").click());
-  $("fileTorrent").addEventListener("change", (e) => {
-    const f = e.target.files[0];
-    if (f) loadTorrentSource(f, { broadcast: true });
-  });
-  $("btnSeedLocal").addEventListener("click", seedLocalMovieP2P);
-  $("btnStopTorrent").addEventListener("click", () => { stopActiveTorrent(false); showToast("Torrent stopped"); });
+  $("btnHostStream").addEventListener("click", startHostingMovie);
+  $("btnStopStream").addEventListener("click", () => { stopViewerStream(true); showToast("Disconnected from stream"); });
 
   $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
   $("btnShowCode").addEventListener("click", () => { $("inpCode").type = $("inpCode").type === "password" ? "text" : "password"; });
@@ -1968,8 +2252,7 @@
   playerShell.addEventListener("drop", (e) => {
     const file = e.dataTransfer && e.dataTransfer.files[0];
     if (!file) return;
-    if (/\.torrent$/i.test(file.name)) loadTorrentSource(file, { broadcast: true });
-    else if (/\.(srt|vtt)$/i.test(file.name)) loadSubtitleFile(file);
+    if (/\.(srt|vtt)$/i.test(file.name)) loadSubtitleFile(file);
     else loadMovieFile(file);
   });
 
@@ -1981,13 +2264,13 @@
     renderMembers();
   });
   $("btnCountdown").addEventListener("click", () => {
-    if (!state.movieUrl) { showToast("Pick a movie or load a torrent first!"); return; }
+    if (!state.movieUrl) { showToast("Pick a movie or stream from host first!"); return; }
     const pos = video.currentTime || 0;
     if (state.connected) { state.lastActorId = clientId; sendEvent("countdown", { seconds: 3, start_pos: pos, sent_at: Date.now() / 1000 }); }
     runCountdown(3, pos, myName());
   });
   $("btnSyncNow").addEventListener("click", () => {
-    if (!state.movieUrl) { showToast("Pick a movie first!"); return; }
+    if (!state.movieUrl) { showToast("Pick a movie or stream from host first!"); return; }
     const leaderId = getLeaderId();
     const targetPeer = state.peers.get(leaderId) || state.peers.values().next().value;
     if (!targetPeer || targetPeer.state === "idle") { showToast("No active peer playing yet"); return; }
@@ -2056,9 +2339,11 @@
   setInterval(() => {
     if (state.activeTab === "people" && state.peers.size > 0) renderMembers();
     if ($("radarModal").classList.contains("open")) updateRadarUI();
+    updateP2PBanner();
   }, 1000);
 
   loadPrefs();
+  ensureServiceWorker();
   checkInviteHashOnLoad();
   renderMembers();
 })();
