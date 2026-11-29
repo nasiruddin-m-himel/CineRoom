@@ -591,7 +591,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.1</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.2</div>
     </section>
 
     <aside class="sidebar">
@@ -709,7 +709,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.6.1";
+  const SITE_VERSION = "v2.6.2";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -2796,7 +2796,7 @@
       return;
     }
     state.loadedSub = { name: sub.label, lang: sub.lang || "", text: sub.text };
-    attachSubtitleText(sub.label.endsWith(".vtt") ? sub.label : sub.label + ".vtt", sub.text);
+    attachSubtitleText(sub.label, sub.text);
     if (broadcast && state.connected && $("chkSyncTracks").checked && sub.text.length <= 260000) {
       sendEvent("sub_share", state.loadedSub);
     }
