@@ -510,6 +510,7 @@
         <span id="p2pBannerText">📡 Ready to stream</span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btnStreamFromHost" class="btn btn-sm btn-cyan" style="display:none;">▶ Stream in RAM (No Download)</button>
+          <button id="btnUseRelay" class="btn btn-sm btn-violet" style="display:none;">🛡️ Use Relay Mode</button>
           <button id="btnStopStream" class="btn btn-sm" style="display:none;">✖ Disconnect Stream</button>
         </div>
       </div>
@@ -587,9 +588,10 @@
           <div class="field">
             <label>Relay Server</label>
             <select id="selBroker" class="input">
-              <option value="auto">Auto (EMQX → HiveMQ)</option>
+              <option value="auto">Auto (EMQX → HiveMQ → Mosquitto)</option>
               <option value="emqx">EMQX (wss://broker.emqx.io)</option>
               <option value="hivemq">HiveMQ (wss://broker.hivemq.com)</option>
+              <option value="mosquitto">Mosquitto (wss://test.mosquitto.org)</option>
             </select>
           </div>
           <button id="btnConnect" class="btn btn-primary" style="width:100%; padding:10px;">Connect to Room</button>
@@ -942,15 +944,22 @@
   const BROKERS = {
     emqx: { url: "wss://broker.emqx.io:8084/mqtt", label: "EMQX" },
     hivemq: { url: "wss://broker.hivemq.com:8884/mqtt", label: "HiveMQ" },
+    mosquitto: { url: "wss://test.mosquitto.org:8081/mqtt", label: "Mosquitto" },
   };
   const RTC_CFG = {
     iceServers: [
-      { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" },
       { urls: "stun:stun.cloudflare.com:3478" },
-      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "stun:global.stun.twilio.com:3478" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.nextcloud.com:443" },
+      { urls: "turn:standard.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:standard.relay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:a.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:a.relay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:global.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:global.relay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
     ],
   };
   const CHUNK_FRAME_SIZE = 16384; // 16 KB DataChannel slices
@@ -1004,10 +1013,14 @@
     isHosting: false,
     hostStreamId: "",
     hostViewers: new Map(), // viewerId -> { pc, dc, queue, active }
+    hostRelayViewers: new Map(), // viewerId -> lastSeenMs
+    relaySendQueue: [],
+    relaySending: false,
     hostBytesWindow: [], // [{ t, bytes }]
 
     // P2P Friend Streamer state
     swReady: false,
+    streamTransport: "none", // none | webrtc | wss_relay
     streamHostId: "",
     streamHostName: "",
     streamInfo: null, // { streamId, name, size, mime }
@@ -1020,6 +1033,7 @@
     streamBytesWindow: [],
     p2pConnectStatus: "",
     p2pConnectTimer: null,
+    p2pDisconnectTimer: null,
     hostPendingIce: new Map(), // viewerId -> candidate[]
     viewerPendingIce: [],
 
@@ -1331,6 +1345,8 @@
   function stopHostingMovie() {
     state.isHosting = false;
     state.hostStreamId = "";
+    state.relaySendQueue = [];
+    state.hostRelayViewers.clear();
     for (const v of state.hostViewers.values()) {
       try { v.dc && v.dc.close(); } catch {}
       try { v.pc && v.pc.close(); } catch {}
@@ -1340,6 +1356,35 @@
     $("btnHostStream").textContent = "📡 Host Stream";
     if (state.connected) sendEvent("host_stop", {});
     updateP2PBanner();
+  }
+
+  async function processRelayQueue() {
+    if (state.relaySending) return;
+    state.relaySending = true;
+    const RELAY_CHUNK = 32768; // 32 KB over encrypted WSS
+    try {
+      while (state.relaySendQueue.length && state.isHosting && state.localFile && state.connected) {
+        const { target, reqId, start, end } = state.relaySendQueue.shift();
+        state.hostRelayViewers.set(target, performance.now());
+        const sliceBlob = state.localFile.slice(start, end + 1);
+        const buf = new Uint8Array(await sliceBlob.arrayBuffer());
+        const total = buf.byteLength;
+        for (let off = 0; off < total; off += RELAY_CHUNK) {
+          if (!state.isHosting || !state.connected) break;
+          const part = buf.subarray(off, Math.min(total, off + RELAY_CHUNK));
+          sendEvent("stream_chunk", {
+            target,
+            reqId,
+            offset: off,
+            total,
+            data: toBase64(part),
+          });
+          state.hostBytesWindow.push({ t: performance.now(), bytes: part.byteLength });
+          await new Promise((r) => setTimeout(r, 12));
+        }
+      }
+    } catch {}
+    state.relaySending = false;
   }
 
   function waitDcDrain(dc) {
@@ -1469,25 +1514,55 @@
 
   function requestRangeFromHost(start, end) {
     return new Promise((resolve, reject) => {
-      if (!state.viewerDc || state.viewerDc.readyState !== "open") {
-        return reject(new Error("Host P2P channel not open"));
-      }
-      const reqId = state.nextReqId++;
       const total = end - start + 1;
-      const timer = setTimeout(() => {
-        state.pendingReqs.delete(reqId);
-        reject(new Error("Host chunk request timed out"));
-      }, 22000);
-      state.pendingReqs.set(reqId, {
-        buf: new Uint8Array(total),
-        received: 0,
-        total,
-        resolve,
-        reject,
-        timer,
-      });
-      state.viewerDc.send(JSON.stringify({ op: "req", reqId, start, end }));
+      const reqId = state.nextReqId++;
+      if (state.streamTransport === "webrtc") {
+        if (!state.viewerDc || state.viewerDc.readyState !== "open") {
+          return reject(new Error("Host P2P channel not open"));
+        }
+        const timer = setTimeout(() => {
+          state.pendingReqs.delete(reqId);
+          reject(new Error("Host P2P chunk request timed out"));
+        }, 20000);
+        state.pendingReqs.set(reqId, { buf: new Uint8Array(total), received: 0, total, resolve, reject, timer });
+        state.viewerDc.send(JSON.stringify({ op: "req", reqId, start, end }));
+        return;
+      }
+      if (state.streamTransport === "wss_relay" && state.connected && state.streamInfo) {
+        const timer = setTimeout(() => {
+          state.pendingReqs.delete(reqId);
+          reject(new Error("Relay chunk request timed out"));
+        }, 25000);
+        state.pendingReqs.set(reqId, { buf: new Uint8Array(total), received: 0, total, resolve, reject, timer });
+        sendEvent("stream_req", {
+          target: state.streamHostId,
+          streamId: state.streamInfo.streamId,
+          reqId,
+          start,
+          end,
+        });
+        return;
+      }
+      reject(new Error("Stream transport not connected"));
     });
+  }
+
+  function handleRelayChunk(msg) {
+    const pending = state.pendingReqs.get(msg.reqId);
+    if (!pending || !msg.data) return;
+    const part = fromBase64(msg.data);
+    const offset = Number(msg.offset || 0);
+    const totalLen = Number(msg.total || pending.total);
+    if (offset + part.byteLength <= pending.buf.byteLength) {
+      pending.buf.set(part, offset);
+      pending.received += part.byteLength;
+      state.streamBytesWindow.push({ t: performance.now(), bytes: part.byteLength });
+    }
+    if (pending.received >= totalLen || pending.received >= pending.total) {
+      clearTimeout(pending.timer);
+      state.pendingReqs.delete(msg.reqId);
+      pending.resolve(pending.buf);
+    }
   }
 
   function handleStreamFrame(arrayBuf) {
@@ -1510,6 +1585,36 @@
       state.pendingReqs.delete(reqId);
       pending.resolve(pending.buf);
     }
+  }
+
+  function activateRelayStream(hostPeer) {
+    if (!hostPeer || !hostPeer.hosting) return;
+    clearTimeout(state.p2pConnectTimer);
+    clearTimeout(state.p2pDisconnectTimer);
+    if (state.viewerDc) { try { state.viewerDc.close(); } catch {} state.viewerDc = null; }
+    if (state.viewerPc) { try { state.viewerPc.close(); } catch {} state.viewerPc = null; }
+
+    const info = hostPeer.hosting;
+    state.p2pConnectStatus = "";
+    state.streamTransport = "wss_relay";
+    state.streamHostId = hostPeer.id;
+    state.streamHostName = hostPeer.name;
+    state.streamInfo = { ...info };
+    state.sourceType = "p2p_stream";
+    state.movieName = info.name;
+
+    const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
+    state.movieUrl = streamUrl;
+    video.src = streamUrl;
+    video.pause();
+    dropOverlay.classList.add("hidden");
+    showToast(`🛡️ Switched to Encrypted Relay Stream from ${hostPeer.name}!`);
+    addChat("sys", "", `🛡️ Streaming "${info.name}" via Encrypted WSS Relay (${state.brokerLabel}) — works through strict firewalls!`);
+    updateP2PBanner();
+    if (info.name.toLowerCase().endsWith(".mkv")) {
+      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Video is streaming from ${hostPeer.name} in original quality. If your browser has no audio on this MKV (Dolby AC3/DTS), use MP4/WebM or watch with a local file in VLC.`;
+      warnBanner.classList.add("show");
+    } else warnBanner.classList.remove("show");
   }
 
   async function startStreamingFromHost(hostPeer) {
@@ -1548,15 +1653,16 @@
     state.viewerPc = pc;
     state.viewerDc = dc;
 
+    const triggerFallback = (reason) => {
+      if (state.viewerPc !== pc || state.streamTransport !== "none") return;
+      addChat("sys", "", `🛡️ ${reason} — switching to Encrypted Relay backup...`);
+      activateRelayStream(hostPeer);
+    };
+
     clearTimeout(state.p2pConnectTimer);
     state.p2pConnectTimer = setTimeout(() => {
-      if (state.sourceType !== "p2p_stream" && state.viewerPc === pc) {
-        state.p2pConnectStatus = `⚠️ P2P connection to ${hostPeer.name} timed out (strict firewall/NAT) — click Retry`;
-        showToast("P2P timed out — click Retry Stream");
-        addChat("sys", "", "⚠️ P2P timed out (ICE state: " + pc.iceConnectionState + "). Try clicking Retry Stream.");
-        updateP2PBanner();
-      }
-    }, 18000);
+      if (dc.readyState !== "open") triggerFallback("Direct P2P took >8s");
+    }, 8000);
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
@@ -1567,22 +1673,27 @@
       }
     };
     pc.oniceconnectionstatechange = () => {
-      if (state.viewerPc !== pc) return;
-      if (state.sourceType !== "p2p_stream") {
-        state.p2pConnectStatus = `📡 Connecting P2P to ${hostPeer.name} (ICE: ${pc.iceConnectionState})...`;
-        if (pc.iceConnectionState === "failed") {
-          clearTimeout(state.p2pConnectTimer);
-          state.p2pConnectStatus = `❌ P2P failed (strict NAT/firewall) — click Retry`;
-          showToast("P2P failed — try clicking Retry Stream");
-        }
-        updateP2PBanner();
+      if (state.viewerPc !== pc || state.streamTransport !== "none") return;
+      state.p2pConnectStatus = `📡 Connecting P2P to ${hostPeer.name} (ICE: ${pc.iceConnectionState})...`;
+      if (pc.iceConnectionState === "failed") {
+        triggerFallback("Direct P2P blocked (ICE failed)");
+      } else if (pc.iceConnectionState === "disconnected") {
+        clearTimeout(state.p2pDisconnectTimer);
+        state.p2pDisconnectTimer = setTimeout(() => {
+          if (state.viewerPc === pc && pc.iceConnectionState === "disconnected" && dc.readyState !== "open") {
+            triggerFallback("Direct P2P disconnected");
+          }
+        }, 2000);
       }
+      updateP2PBanner();
     };
 
     dc.onmessage = (ev) => handleStreamFrame(ev.data);
     dc.onopen = () => {
       clearTimeout(state.p2pConnectTimer);
+      clearTimeout(state.p2pDisconnectTimer);
       state.p2pConnectStatus = "";
+      state.streamTransport = "webrtc";
       state.sourceType = "p2p_stream";
       state.movieName = info.name;
       const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
@@ -1590,8 +1701,8 @@
       video.src = streamUrl;
       video.pause();
       dropOverlay.classList.add("hidden");
-      showToast(`📡 Streaming "${info.name}" in RAM from ${hostPeer.name}!`);
-      addChat("sys", "", `📡 Streaming "${info.name}" (${fmtSize(info.size)}) in RAM from ${hostPeer.name}.`);
+      showToast(`⚡ Direct P2P streaming "${info.name}" in RAM!`);
+      addChat("sys", "", `⚡ Direct P2P streaming "${info.name}" (${fmtSize(info.size)}) in RAM from ${hostPeer.name}.`);
       updateP2PBanner();
       if (info.name.toLowerCase().endsWith(".mkv")) {
         warnBanner.innerHTML = `💡 <b>MKV notice:</b> Video is streaming directly from ${hostPeer.name} in original quality. If your browser has no audio on this MKV (Dolby AC3/DTS), use MP4/WebM or watch with a local file in VLC.`;
@@ -1599,7 +1710,7 @@
       } else warnBanner.classList.remove("show");
     };
     dc.onclose = () => {
-      if (state.sourceType === "p2p_stream") showToast("Host stream disconnected.");
+      if (state.sourceType === "p2p_stream" && state.streamTransport === "webrtc") showToast("Host stream disconnected.");
     };
 
     const offer = await pc.createOffer();
@@ -1615,7 +1726,9 @@
 
   function stopViewerStream(clearVideo = true) {
     clearTimeout(state.p2pConnectTimer);
+    clearTimeout(state.p2pDisconnectTimer);
     state.p2pConnectStatus = "";
+    state.streamTransport = "none";
     state.viewerPendingIce = [];
     clearRamCache();
     if (state.viewerDc) { try { state.viewerDc.close(); } catch {} state.viewerDc = null; }
@@ -1638,14 +1751,21 @@
     const banner = $("p2pBanner");
     const txt = $("p2pBannerText");
     const btnStream = $("btnStreamFromHost");
+    const btnRelay = $("btnUseRelay");
     const btnStop = $("btnStopStream");
 
     if (state.isHosting && state.localFile) {
-      const viewers = Array.from(state.hostViewers.values()).filter((v) => v.dc && v.dc.readyState === "open").length;
+      const now = performance.now();
+      for (const [vid, ts] of state.hostRelayViewers.entries()) {
+        if (now - ts > 15000) state.hostRelayViewers.delete(vid);
+      }
+      const p2pCount = Array.from(state.hostViewers.values()).filter((v) => v.dc && v.dc.readyState === "open").length;
+      const viewers = p2pCount + state.hostRelayViewers.size;
       const up = fmtSpeed(calcRateBps(state.hostBytesWindow));
       banner.classList.add("show");
       txt.textContent = `📡 Hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) • ↑ ${up} • ${viewers} friend${viewers === 1 ? "" : "s"} streaming`;
       btnStream.style.display = "none";
+      btnRelay.style.display = "none";
       btnStop.style.display = "none";
       return;
     }
@@ -1653,9 +1773,11 @@
     if (state.sourceType === "p2p_stream" && state.streamInfo) {
       const ds = fmtSpeed(calcRateBps(state.streamBytesWindow));
       const ram = (state.ramCacheBytes / (1024 * 1024)).toFixed(1);
+      const via = state.streamTransport === "wss_relay" ? `🛡️ Relay (${state.brokerLabel})` : "⚡ Direct P2P";
       banner.classList.add("show");
-      txt.textContent = `📡 Streaming "${state.streamInfo.name}" from ${state.streamHostName} in RAM • ↓ ${ds} • ${ram} MB in RAM`;
+      txt.textContent = `${via} "${state.streamInfo.name}" from ${state.streamHostName} • ↓ ${ds} • ${ram} MB in RAM`;
       btnStream.style.display = "none";
+      btnRelay.style.display = "none";
       btnStop.style.display = "inline-flex";
       return;
     }
@@ -1665,10 +1787,17 @@
       banner.classList.add("show");
       if (state.p2pConnectStatus) {
         txt.textContent = state.p2pConnectStatus;
-        btnStream.textContent = "🔄 Retry Stream";
+        btnStream.textContent = "🔄 Retry P2P";
+        btnRelay.style.display = "inline-flex";
+        btnRelay.onclick = async () => {
+          const ok = await ensureServiceWorker();
+          if (ok && navigator.serviceWorker.controller) activateRelayStream(hostPeer);
+          else showToast("Please press F5 once first so RAM streaming is active.");
+        };
       } else {
         txt.textContent = `📡 ${hostPeer.name} is hosting "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download!`;
         btnStream.textContent = "▶ Stream in RAM (No Download)";
+        btnRelay.style.display = "none";
       }
       btnStream.style.display = "inline-flex";
       btnStream.onclick = () => startStreamingFromHost(hostPeer);
@@ -1781,7 +1910,7 @@
 
     state.secrets = deriveRoomSecrets(code);
     const mode = $("selBroker").value;
-    const order = mode === "emqx" ? ["emqx"] : mode === "hivemq" ? ["hivemq"] : ["emqx", "hivemq"];
+    const order = mode === "emqx" ? ["emqx"] : mode === "hivemq" ? ["hivemq"] : mode === "mosquitto" ? ["mosquitto"] : ["emqx", "hivemq", "mosquitto"];
     tryNextBroker(order, 0);
   }
 
@@ -2030,6 +2159,22 @@
           state.viewerPendingIce.push(msg.candidate);
         }
       }
+      return;
+    }
+    if (type === "stream_req" && msg.target === clientId) {
+      if (state.isHosting && state.localFile && msg.streamId === state.hostStreamId) {
+        state.relaySendQueue.push({
+          target: msg.sender,
+          reqId: msg.reqId,
+          start: Number(msg.start || 0),
+          end: Number(msg.end || 0),
+        });
+        processRelayQueue();
+      }
+      return;
+    }
+    if (type === "stream_chunk" && msg.target === clientId) {
+      handleRelayChunk(msg);
       return;
     }
 
