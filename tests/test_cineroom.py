@@ -1,4 +1,4 @@
-"""Cross-platform crypto, multi-user sync, and live TLS MQTT tests for CineRoom v2."""
+"""Cross-platform crypto, multi-user sync, track sync, and live TLS MQTT tests for CineRoom v2."""
 
 from __future__ import annotations
 
@@ -10,12 +10,29 @@ import uuid
 from cineroom.crypto import decrypt_payload, derive_room_secrets, encrypt_payload
 from cineroom.sync_engine import SyncEngine
 from cineroom.transport import SyncTransport
-from cineroom.vlc_client import VlcStatus
+from cineroom.vlc_client import VlcStatus, parse_vlc_streams
 
 
 class FakeVlc:
     def __init__(self, status: VlcStatus | None = None) -> None:
-        self.status = status or VlcStatus(connected=True, state="playing", pos=100.0, length=3600, rate=1.0, filename="m.mkv")
+        self.status = status or VlcStatus(
+            connected=True,
+            state="playing",
+            pos=100.0,
+            length=3600,
+            rate=1.0,
+            filename="m.mkv",
+            audio_tracks=[
+                {"id": 1, "label": "English • AAC", "lang": "eng"},
+                {"id": 2, "label": "Japanese • AAC", "lang": "jpn"},
+            ],
+            subtitle_tracks=[
+                {"id": 3, "label": "English • ASS", "lang": "eng"},
+                {"id": 4, "label": "Spanish • SRT", "lang": "spa"},
+            ],
+        )
+        self.selected_audio: int | None = None
+        self.selected_sub: int | None = None
 
     def get_status(self) -> VlcStatus:
         return VlcStatus(**self.status.__dict__)
@@ -34,6 +51,14 @@ class FakeVlc:
 
     def set_rate(self, rate: float) -> bool:
         self.status.rate = float(rate)
+        return True
+
+    def set_audio_track(self, stream_id: int) -> bool:
+        self.selected_audio = stream_id
+        return True
+
+    def set_subtitle_track(self, stream_id: int) -> bool:
+        self.selected_sub = stream_id
         return True
 
 
@@ -70,19 +95,71 @@ class TestCineRoomV2(unittest.TestCase):
         self.assertIsNone(decrypt_payload(e_bad, m_bad, blob))
         self.assertIsNone(decrypt_payload(e1, m1, blob[:-4] + b"AAAA"))
 
+    def test_vlc_stream_parsing(self) -> None:
+        info = {
+            "category": {
+                "meta": {"filename": "anime.mkv"},
+                "Stream 0": {"Type": "Video", "Codec": "HEVC"},
+                "Stream 1": {"Type": "Audio", "Language": "Japanese", "Description": "Original", "Codec": "AAC"},
+                "Stream 2": {"Type": "Audio", "Language": "English", "Description": "Dub", "Codec": "AAC"},
+                "Stream 4": {"Type": "Subtitle", "Language": "English", "Description": "Full", "Codec": "SSA/ASS"},
+            }
+        }
+        audio, subs = parse_vlc_streams(info)
+        self.assertEqual([t["id"] for t in audio], [1, 2])
+        self.assertEqual(audio[0]["lang"], "japanese")
+        self.assertEqual(len(subs), 1)
+        self.assertEqual(subs[0]["id"], 4)
+
+    def test_track_selection_and_remote_sync(self) -> None:
+        vlc = FakeVlc()
+        tr = FakeTransport("peer-1", "Alex")
+        eng = SyncEngine(vlc, tr)
+        eng.poll_once(now_mono=10.0, now_wall=1000.0)
+        tr.sent.clear()
+
+        # Local audio switch broadcasts track_change
+        self.assertTrue(eng.select_audio_track(1, broadcast=True))
+        self.assertEqual(vlc.selected_audio, 2)
+        self.assertEqual(tr.sent[-1][0], "track_change")
+        self.assertEqual(tr.sent[-1][1]["kind"], "audio")
+        self.assertEqual(tr.sent[-1][1]["lang"], "jpn")
+
+        # Remote subtitle switch matches by language
+        eng.handle_remote_event({
+            "type": "track_change",
+            "sender": "peer-2",
+            "name": "Maya",
+            "kind": "subtitle",
+            "index": 0,
+            "label": "Spanish",
+            "lang": "spa",
+            "disabled": False,
+        })
+        self.assertEqual(vlc.selected_sub, 4)
+
+        # Remote subtitle Off
+        eng.handle_remote_event({
+            "type": "track_change",
+            "sender": "peer-2",
+            "name": "Maya",
+            "kind": "subtitle",
+            "index": -1,
+            "disabled": True,
+        })
+        self.assertEqual(vlc.selected_sub, -1)
+
     def test_multi_user_three_peers_and_drift(self) -> None:
         vlc = FakeVlc(VlcStatus(connected=True, state="playing", pos=200.0, length=3600, rate=1.0))
         tr = FakeTransport("peer-3", "Charlie")
         eng = SyncEngine(vlc, tr)
         eng.poll_once(now_mono=10.0, now_wall=1000.0)
 
-        # Peer 1 (web) and Peer 2 (android/web) join
         eng.handle_remote_event({"type": "hello", "sender": "peer-1", "name": "Alice", "platform": "web"}, now_mono=10.1, now_wall=1000.1)
         eng.handle_remote_event({"type": "hello", "sender": "peer-2", "name": "Bob", "platform": "web"}, now_mono=10.2, now_wall=1000.2)
         snap = eng.get_snapshot()
         self.assertEqual(len(snap.peers), 2)
 
-        # Peer 1 is leader (smallest id); heartbeat shows Charlie is 0.8s behind -> 1.04x nudge
         eng.handle_remote_event(
             {"type": "heartbeat", "sender": "peer-1", "name": "Alice", "state": "playing", "pos": 200.8, "rate": 1.0, "sent_at": 1001.0},
             now_mono=11.0,
