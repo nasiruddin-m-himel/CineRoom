@@ -488,6 +488,7 @@
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
         <video id="video" controls playsinline preload="metadata" controlsList="nofullscreen"></video>
+        <audio id="altAudio" preload="auto" style="display:none;"></audio>
         <canvas id="pgsCanvas" class="pgs-canvas"></canvas>
         <div id="subOverlay" class="sub-overlay"></div>
 
@@ -572,6 +573,7 @@
         <div class="ctrl-group">
           <span class="track-lbl">🔊 Audio</span>
           <select id="selAudio" class="input track-sel"><option value="0">Default</option></select>
+          <button id="btnAudioOut" class="btn btn-sm" style="display:none;" title="Choose Speaker / Headphones audio output">🎧 Output</button>
           <span class="track-lbl" style="margin-left:4px;">💬 Subs</span>
           <select id="selSub" class="input track-sel"><option value="-1">Off</option></select>
           <button id="btnExtractSubs" class="btn btn-sm btn-cyan" style="display:none;">⚡ Extract MKV Subs</button>
@@ -613,7 +615,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.1</div>
     </section>
 
     <aside class="sidebar">
@@ -731,7 +733,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.7.0";
+  const SITE_VERSION = "v2.7.1";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -1039,6 +1041,7 @@
 
   const $ = (id) => document.getElementById(id);
   const video = $("video");
+  const altAudio = $("altAudio");
   const playerShell = $("playerShell");
   const dropOverlay = $("dropOverlay");
   const warnBanner = $("warnBanner");
@@ -1065,8 +1068,11 @@
     subOptions: [],   // [{ index, label, lang, text, pgsCues, kind, trackNum, codec }]
     pgsCues: [],      // [{ startMs, pay }]
     pgsLastIdx: -1,
-    mkvMeta: null,    // { timestampScale, firstClusterPos, subTracks, encodings }
+    mkvMeta: null,    // { timestampScale, firstClusterPos, subTracks, encodings, ebmlRaw, infoRaw, rawAudioEntries }
     mkvExtracting: false,
+    altAudioActive: false,
+    altAudioUrl: "",
+    sinkId: "",
     selectedAudioIdx: 0,
     selectedSubIdx: -1,
 
@@ -2542,7 +2548,7 @@
   }
 
   function parseTracksSection(buf, start, end) {
-    const audioTracks = [], subTracks = [], encodings = {};
+    const audioTracks = [], subTracks = [], encodings = {}, rawAudioEntries = {};
     let p = start;
     while (p < end) {
       const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
@@ -2570,6 +2576,7 @@
           const label = parts.join(" • ") || `Track ${trackNum}`;
           if (trackType === 2) {
             audioTracks.push({ index: audioTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec });
+            rawAudioEntries[trackNum] = buf.slice(p, de);
           } else if (trackType === 17) {
             const kind = classifySubCodec(codec);
             subTracks.push({ index: subTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec, kind, isText: kind === "text" });
@@ -2579,12 +2586,13 @@
       }
       p = de;
     }
-    return { audioTracks, subTracks, encodings };
+    return { audioTracks, subTracks, encodings, rawAudioEntries };
   }
 
   function parseMkvTracksFromHeader(buf) {
     let pos = 0, timestampScale = 1000000, firstClusterPos = -1, segmentDataStart = 0;
-    let audioTracks = [], subTracks = [], encodings = {};
+    let audioTracks = [], subTracks = [], encodings = {}, rawAudioEntries = {};
+    let ebmlRaw = null, infoRaw = null;
     const seeks = {};
 
     const parseInfo = (start, end) => {
@@ -2630,16 +2638,19 @@
       if (idObj.val === 0x18538067) { segmentDataStart = ds; pos = ds; continue; }
       if (idObj.val === 0x1f43b675) { firstClusterPos = pos; break; }
       const de = szObj.unknown ? buf.length : ds + szObj.val;
-      if (idObj.val === 0x114d9b74) parseSeekHead(ds, Math.min(buf.length, de));
-      else if (idObj.val === 0x1549a966) parseInfo(ds, Math.min(buf.length, de));
-      else if (idObj.val === 0x1654ae6b) {
+      if (idObj.val === 0x1a45dfa3 && !szObj.unknown && de <= buf.length) ebmlRaw = buf.slice(pos, de);
+      else if (idObj.val === 0x114d9b74) parseSeekHead(ds, Math.min(buf.length, de));
+      else if (idObj.val === 0x1549a966) {
+        if (!szObj.unknown && de <= buf.length) infoRaw = buf.slice(pos, de);
+        parseInfo(ds, Math.min(buf.length, de));
+      } else if (idObj.val === 0x1654ae6b) {
         const res = parseTracksSection(buf, ds, Math.min(buf.length, de));
-        audioTracks = res.audioTracks; subTracks = res.subTracks; encodings = res.encodings;
+        audioTracks = res.audioTracks; subTracks = res.subTracks; encodings = res.encodings; rawAudioEntries = res.rawAudioEntries;
       }
       if (szObj.unknown) break;
       pos = de;
     }
-    return { audioTracks, subTracks, encodings, timestampScale, firstClusterPos, segmentDataStart, seeks };
+    return { audioTracks, subTracks, encodings, rawAudioEntries, ebmlRaw, infoRaw, timestampScale, firstClusterPos, segmentDataStart, seeks };
   }
 
   async function inspectMkvWithSeekHead(readSliceFn, totalSize, headLen = 4 * 1024 * 1024) {
@@ -2659,6 +2670,7 @@
             meta.audioTracks = res.audioTracks;
             meta.subTracks = res.subTracks;
             meta.encodings = res.encodings;
+            meta.rawAudioEntries = res.rawAudioEntries;
           }
         }
       }
@@ -2667,6 +2679,108 @@
       meta.firstClusterPos = meta.segmentDataStart + meta.seeks[0x1f43b675];
     }
     return meta;
+  }
+
+  function ebmlSize8(len) {
+    const out = new Uint8Array(8);
+    let v = len;
+    for (let i = 7; i >= 0; i--) { out[i] = v & 0xff; v = Math.floor(v / 256); }
+    out[0] |= 0x01;
+    return out;
+  }
+
+  async function extractMkvAudioTrack(file, meta, trackNum) {
+    const entry = meta?.rawAudioEntries?.[trackNum];
+    if (!file || !entry || meta.firstClusterPos < 0) return null;
+    const ebml = meta.ebmlRaw || new Uint8Array([0x1a,0x45,0xdf,0xa3,0x9f,0x42,0x86,0x81,0x01,0x42,0xf7,0x81,0x01,0x42,0xf2,0x81,0x04,0x42,0xf3,0x81,0x08,0x42,0x82,0x88,109,97,116,114,111,115,107,97,0x42,0x87,0x81,0x04,0x42,0x85,0x81,0x02]);
+    const info = meta.infoRaw || new Uint8Array([0x15,0x49,0xa9,0x66,0x86,0x2a,0xd7,0xb1,0x83,0x0f,0x42,0x40]);
+    const trkTag = new Uint8Array([0x16, 0x54, 0xae, 0x6b]);
+    const trkSz = ebmlSize8(entry.length);
+
+    const WIN_SIZE = 8 * 1024 * 1024;
+    let winStart = -1, winBuf = new Uint8Array(0);
+    const ensureWin = async (offset, needBytes) => {
+      if (offset >= file.size) return null;
+      const endNeed = Math.min(file.size, offset + needBytes);
+      if (winStart < 0 || offset < winStart || endNeed > winStart + winBuf.length) {
+        winStart = offset;
+        const readLen = Math.min(file.size - offset, Math.max(needBytes, WIN_SIZE));
+        winBuf = new Uint8Array(await file.slice(offset, offset + readLen).arrayBuffer());
+      }
+      return offset - winStart;
+    };
+
+    const bodyParts = [info, trkTag, trkSz, entry];
+    let bodyLen = info.length + trkTag.length + trkSz.length + entry.length;
+    let curParts = null, curLen = 0, hasAudio = false;
+    const flushCluster = () => {
+      if (curParts && hasAudio) {
+        const hdr = new Uint8Array(12);
+        hdr.set([0x1f, 0x43, 0xb6, 0x75], 0);
+        hdr.set(ebmlSize8(curLen), 4);
+        bodyParts.push(hdr, ...curParts);
+        bodyLen += 12 + curLen;
+      }
+      curParts = null; curLen = 0; hasAudio = false;
+    };
+
+    let pos = meta.firstClusterPos;
+    while (pos < file.size - 4) {
+      const rel = await ensureWin(pos, 16);
+      if (rel === null) break;
+      const idObj = readEbmlVint(winBuf, rel, true); if (!idObj) break;
+      const szObj = readEbmlVint(winBuf, rel + idObj.len, false); if (!szObj) break;
+      const ds = pos + idObj.len + szObj.len;
+      if (idObj.val === 0x1f43b675) { flushCluster(); curParts = []; pos = ds; continue; }
+      if (szObj.unknown) { pos = ds; continue; }
+      const elLen = idObj.len + szObj.len + szObj.val;
+
+      if (idObj.val === 0xe7 && curParts) {
+        const rFull = await ensureWin(pos, elLen);
+        if (rFull !== null) {
+          const slice = winBuf.slice(rFull, rFull + elLen);
+          curParts.push(slice); curLen += slice.length;
+        }
+      } else if (idObj.val === 0xa3 && curParts) {
+        const r2 = await ensureWin(ds, Math.min(szObj.val, 12));
+        if (r2 !== null) {
+          const tv = readEbmlVint(winBuf, r2, false);
+          if (tv && tv.val === trackNum) {
+            const rFull = await ensureWin(pos, elLen);
+            if (rFull !== null) {
+              const slice = winBuf.slice(rFull, rFull + elLen);
+              curParts.push(slice); curLen += slice.length; hasAudio = true;
+            }
+          }
+        }
+      } else if (idObj.val === 0xa0 && curParts) {
+        const rFull = await ensureWin(pos, elLen);
+        if (rFull !== null) {
+          let gp = rFull + idObj.len + szObj.len, gend = rFull + elLen, matched = false;
+          while (gp < gend) {
+            const gid = readEbmlVint(winBuf, gp, true); if (!gid) break;
+            const gsz = readEbmlVint(winBuf, gp + gid.len, false); if (!gsz) break;
+            const gds = gp + gid.len + gsz.len;
+            if (gid.val === 0xa1) {
+              const tv = readEbmlVint(winBuf, gds, false);
+              matched = Boolean(tv && tv.val === trackNum);
+              break;
+            }
+            gp = gds + gsz.val;
+          }
+          if (matched) {
+            const slice = winBuf.slice(rFull, rFull + elLen);
+            curParts.push(slice); curLen += slice.length; hasAudio = true;
+          }
+        }
+      }
+      pos = ds + szObj.val;
+    }
+    flushCluster();
+    const segHdr = new Uint8Array(12);
+    segHdr.set([0x18, 0x53, 0x80, 0x67], 0);
+    segHdr.set(ebmlSize8(bodyLen), 4);
+    return URL.createObjectURL(new Blob([ebml, segHdr, ...bodyParts], { type: "audio/x-matroska" }));
   }
 
   async function decodeEbmlPayload(bytes, enc) {
@@ -3127,21 +3241,123 @@
     else refreshTrackSelectors();
   }
 
-  function applyLocalAudioIndex(idx, broadcast = true) {
-    state.selectedAudioIdx = idx;
-    const chosen = state.audioOptions[idx] || { index: idx, label: `Track ${idx + 1}`, lang: "" };
-    if (video.audioTracks && video.audioTracks.length > 0) {
-      for (let i = 0; i < video.audioTracks.length; i++) {
-        video.audioTracks[i].enabled = (i === idx);
+  function stopAltAudio() {
+    state.altAudioActive = false;
+    altAudio.pause();
+    altAudio.removeAttribute("src");
+    altAudio.load();
+    video.muted = false;
+  }
+
+  function syncAltAudioToVideo(forceSeek = false) {
+    if (!state.altAudioActive) return;
+    if (!video.muted) video.muted = true;
+    altAudio.volume = video.volume;
+    altAudio.playbackRate = video.playbackRate || 1;
+    if (altAudio.readyState >= 1) {
+      const targetT = video.currentTime || 0;
+      if (forceSeek || Math.abs((altAudio.currentTime || 0) - targetT) > 0.14) {
+        try { altAudio.currentTime = targetT; } catch {}
       }
-      showToast(`🔊 Audio: ${chosen.label}`);
-    } else if (state.audioOptions.length > 1) {
-      showToast(`🔊 Selected "${chosen.label}" (browsers lock MKV audio switching — VLC friends will switch!)`);
+      if (!video.paused && !video.ended) {
+        if (altAudio.paused) altAudio.play().catch(() => {});
+      } else if (!altAudio.paused) {
+        altAudio.pause();
+      }
     }
+  }
+
+  function isBrowserUnsupportedAudio(codec) {
+    const c = (codec || "").toUpperCase();
+    if (!c) return false;
+    if (/AC3|EAC3|DTS|TRUEHD|MLP/.test(c)) {
+      const mime = c.includes("EAC3") ? 'audio/mp4; codecs="ec-3"' : 'audio/mp4; codecs="ac-3"';
+      return !altAudio.canPlayType(mime);
+    }
+    return false;
+  }
+
+  function activateAltAudioUrl(url, label) {
+    state.altAudioUrl = url;
+    state.altAudioActive = true;
+    altAudio.onerror = () => {
+      stopAltAudio();
+      showToast(`Chrome can't decode "${label}" natively — open CineRoom-VLC.exe for this track.`);
+    };
+    altAudio.onloadedmetadata = () => {
+      if (state.sinkId && typeof altAudio.setSinkId === "function") {
+        altAudio.setSinkId(state.sinkId).catch(() => {});
+      }
+      syncAltAudioToVideo(true);
+      showToast(`🔊 Switched audio to: ${label}`);
+    };
+    altAudio.src = url;
+    video.muted = true;
+    syncAltAudioToVideo(true);
+  }
+
+  async function applyLocalAudioIndex(idx, broadcast = true) {
+    state.selectedAudioIdx = idx;
+    const chosen = state.audioOptions[idx] || { index: idx, label: `Track ${idx + 1}`, lang: "", codec: "" };
     refreshTrackSelectors();
     if (broadcast && state.connected && $("chkSyncTracks").checked) {
       sendEvent("track_change", { kind: "audio", index: idx, label: chosen.label, lang: chosen.lang || "", disabled: false });
     }
+
+    if (video.audioTracks && video.audioTracks.length > 0) {
+      stopAltAudio();
+      for (let i = 0; i < video.audioTracks.length; i++) {
+        video.audioTracks[i].enabled = (i === idx);
+      }
+      showToast(`🔊 Audio: ${chosen.label}`);
+      return;
+    }
+
+    if (state.audioOptions.length <= 1) {
+      stopAltAudio();
+      showToast(`🔊 Audio: ${chosen.label}`);
+      return;
+    }
+
+    if (isBrowserUnsupportedAudio(chosen.codec)) {
+      stopAltAudio();
+      showToast(`⚠️ "${chosen.label}" is Dolby/DTS — Chrome doesn't decode Dolby/DTS natively. Pick AAC/Opus or use CineRoom-VLC.exe!`);
+      return;
+    }
+
+    // Separate and isolate the selected audio track in Chrome cleanly
+    if (chosen.blobUrl) {
+      activateAltAudioUrl(chosen.blobUrl, chosen.label);
+      return;
+    }
+    if (chosen.streamBase && chosen.trackNum != null) {
+      showToast(`⏳ Loading isolated audio "${chosen.label}"...`);
+      activateAltAudioUrl(`${chosen.streamBase}/mkv_audio/${chosen.trackNum}`, chosen.label);
+      return;
+    }
+    if (state.localFile && state.mkvMeta && chosen.trackNum != null) {
+      showToast(`⏳ Separating audio track "${chosen.label}"...`);
+      try {
+        const blobUrl = await extractMkvAudioTrack(state.localFile, state.mkvMeta, chosen.trackNum);
+        if (state.selectedAudioIdx !== idx) {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        if (blobUrl) {
+          chosen.blobUrl = blobUrl;
+          activateAltAudioUrl(blobUrl, chosen.label);
+        } else {
+          stopAltAudio();
+          showToast(`Could not isolate "${chosen.label}" — try CineRoom-VLC.exe.`);
+        }
+      } catch {
+        stopAltAudio();
+        showToast(`Could not isolate "${chosen.label}" — try CineRoom-VLC.exe.`);
+      }
+      return;
+    }
+    stopAltAudio();
+    showToast(`🔊 Audio: ${chosen.label}`);
   }
 
   async function fetchStreamSubTrack(idx, broadcast = true) {
@@ -3302,6 +3518,8 @@
   }
 
   async function inspectLocalMkv(file) {
+    state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopAltAudio();
     state.audioOptions = [];
     state.subOptions = [];
     state.selectedAudioIdx = 0;
@@ -3323,6 +3541,8 @@
       if (!meta) { refreshTrackSelectors(); return; }
       state.mkvMeta = meta;
       state.audioOptions = meta.audioTracks;
+      const fpLocal = state.audioOptions.findIndex((a) => !isBrowserUnsupportedAudio(a.codec));
+      if (fpLocal > 0) state.selectedAudioIdx = fpLocal;
       state.subOptions = meta.subTracks.map((t) => ({
         index: t.index, label: t.label, lang: t.lang, kind: t.kind,
         text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
@@ -3367,12 +3587,14 @@
 
     if (state.activeStreamUrl !== streamUrl) return;
     if (tracksMeta) {
-      state.audioOptions = tracksMeta.audioTracks || [];
-      const streamBaseForSubs = tracksRes.status === "fulfilled" && tracksRes.value ? baseDir : "";
+      const streamBaseForTracks = tracksRes.status === "fulfilled" && tracksRes.value ? baseDir : "";
+      state.audioOptions = (tracksMeta.audioTracks || []).map((a) => ({ ...a, streamBase: streamBaseForTracks }));
+      const fpStream = state.audioOptions.findIndex((a) => !isBrowserUnsupportedAudio(a.codec));
+      if (fpStream > 0) state.selectedAudioIdx = fpStream;
       for (const t of (tracksMeta.subTracks || [])) {
         addOrUpdateSubOption({
           label: t.label, lang: t.lang || "", kind: t.kind || classifySubCodec(t.codec || ""),
-          trackNum: t.trackNum, streamBase: streamBaseForSubs, select: false, broadcast: false,
+          trackNum: t.trackNum, streamBase: streamBaseForTracks, select: false, broadcast: false,
         });
       }
       refreshTrackSelectors();
@@ -3398,6 +3620,8 @@
     stopViewerStream(false);
     state.activeStreamUrl = "";
     state.activeStreamName = "";
+    state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopAltAudio();
     state.audioOptions = [];
     state.subOptions = [];
     state.selectedAudioIdx = 0;
@@ -3459,6 +3683,8 @@
     stopViewerStream(false);
     state.activeStreamUrl = "";
     state.activeStreamName = "";
+    state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopAltAudio();
     clearSubRenderers();
     video.removeAttribute("crossOrigin");
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
@@ -3775,6 +4001,42 @@
   $("selAudio").addEventListener("change", (e) => applyLocalAudioIndex(parseInt(e.target.value, 10) || 0, true));
   $("selSub").addEventListener("change", (e) => applyLocalSubIndex(parseInt(e.target.value, 10), true));
   $("btnExtractSubs").addEventListener("click", () => runMkvSubtitleExtract(true));
+
+  if (typeof video.setSinkId === "function" && navigator.mediaDevices && (navigator.mediaDevices.selectAudioOutput || navigator.mediaDevices.enumerateDevices)) {
+    $("btnAudioOut").style.display = "inline-flex";
+    $("btnAudioOut").addEventListener("click", async () => {
+      try {
+        let dev = null;
+        if (navigator.mediaDevices.selectAudioOutput) {
+          dev = await navigator.mediaDevices.selectAudioOutput();
+        } else {
+          const list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput");
+          if (!list.length) { showToast("No selectable audio output devices found"); return; }
+          const curIdx = list.findIndex((d) => d.deviceId === state.sinkId);
+          dev = list[(curIdx + 1) % list.length];
+        }
+        if (dev && dev.deviceId != null) {
+          state.sinkId = dev.deviceId;
+          await video.setSinkId(dev.deviceId);
+          if (typeof altAudio.setSinkId === "function") await altAudio.setSinkId(dev.deviceId).catch(() => {});
+          $("btnAudioOut").textContent = dev.label ? `🎧 ${dev.label.slice(0, 18)}` : "🎧 Output";
+          showToast(`🎧 Audio output: ${dev.label || "Selected device"}`);
+        }
+      } catch (err) {
+        if (err && err.name !== "NotAllowedError" && err.name !== "AbortError") {
+          showToast("Couldn't change audio output device in this browser");
+        }
+      }
+    });
+  }
+
+  video.addEventListener("play", () => syncAltAudioToVideo(true));
+  video.addEventListener("pause", () => syncAltAudioToVideo(false));
+  video.addEventListener("seeking", () => syncAltAudioToVideo(true));
+  video.addEventListener("seeked", () => syncAltAudioToVideo(true));
+  video.addEventListener("ratechange", () => syncAltAudioToVideo(false));
+  video.addEventListener("volumechange", () => syncAltAudioToVideo(false));
+  video.addEventListener("timeupdate", () => syncAltAudioToVideo(false));
 
   $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
   $("btnShowCode").addEventListener("click", () => { $("inpCode").type = $("inpCode").type === "password" ? "text" : "password"; });
