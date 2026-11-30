@@ -16,8 +16,9 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qs, quote, unquote
 
+from compat_transcoder import CompatTranscoder
 from mkv_parser import extract_mkv_audio_track, extract_mkv_subtitle_track, inspect_mkv_tracks
 
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
@@ -89,10 +90,20 @@ class _RangeHTTPServer(ThreadingHTTPServer):
         self._mkv_sub_cache: dict[int, tuple[str, bytes]] = {}
         self._mkv_audio_cache: dict[int, tuple[str, bytes]] = {}
         self._mkv_lock = threading.Lock()
+        self.compat: CompatTranscoder | None = None
+        self._compat_lock = threading.Lock()
         self.stopping = False
         self._stats_lock = threading.Lock()
         self._bytes_sent = 0
         self._window: deque[tuple[float, int]] = deque()
+
+    def get_compat(self) -> CompatTranscoder:
+        with self._compat_lock:
+            if self.compat is None:
+                if self.movie_path is None or not self.movie_path.is_file():
+                    raise FileNotFoundError("Movie file missing")
+                self.compat = CompatTranscoder(self.movie_path, self.mkv_tracks)
+            return self.compat
 
     def record_bytes(self, n: int) -> None:
         now = time.monotonic()
@@ -288,6 +299,53 @@ class _StreamHandler(BaseHTTPRequestHandler):
                 pass
             return
 
+        if parts[1] == "compat.m3u8":
+            try:
+                q = self.path.split("?", 1)[1] if "?" in self.path else ""
+                a_idx = max(0, int(parse_qs(q).get("a", ["0"])[0]))
+                m3u8 = srv.get_compat().build_playlist(a_idx).encode("utf-8")
+            except Exception:
+                self._send_empty(500)
+                return
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(m3u8)))
+            self.end_headers()
+            if send_body:
+                try:
+                    self.wfile.write(m3u8)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+            return
+
+        if len(parts) >= 4 and parts[1] == "compat_seg":
+            try:
+                a_idx = max(0, int(parts[2]))
+                m_seg = re.match(r"^(\d+)", parts[3])
+                if not m_seg:
+                    self._send_empty(400)
+                    return
+                seg_idx = int(m_seg.group(1))
+                seg_bytes = srv.get_compat().get_segment(a_idx, seg_idx)
+            except Exception:
+                self._send_empty(500)
+                return
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Cache-Control", "max-age=60")
+            self.send_header("Content-Length", str(len(seg_bytes)))
+            self.end_headers()
+            if send_body:
+                try:
+                    self.wfile.write(seg_bytes)
+                    srv.record_bytes(len(seg_bytes))
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+            return
+
         if parts[1] == "sub.vtt":
             if not srv.vtt_bytes:
                 self.send_response(404)
@@ -388,6 +446,11 @@ class ThreadedRangeServer:
     def stop(self) -> None:
         if self._srv is not None:
             self._srv.stopping = True
+            if self._srv.compat is not None:
+                try:
+                    self._srv.compat.stop()
+                except Exception:
+                    pass
             try:
                 self._srv.shutdown()
             except Exception:
