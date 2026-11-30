@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from host_server import ThreadedRangeServer
-from mkv_parser import extract_mkv_subtitle_track, inspect_mkv_tracks
+from mkv_parser import extract_mkv_audio_track, extract_mkv_subtitle_track, inspect_mkv_tracks
 
 
 def _el(eid: bytes, data: bytes) -> bytes:
@@ -43,7 +43,8 @@ def _build_synthetic_mkv(*, tracks_after_attachments: bool = False) -> bytes:
     blk_pgs = _el(b"\xa1", b"\x83\x07\xd0\x00" + zlib.compress(pgs_raw))
     bg_pgs = _el(b"\xa0", blk_pgs)
 
-    cluster = _el(b"\x1f\x43\xb6\x75", _el(b"\xe7", b"\x00") + bg_text + bg_pgs)
+    blk_aud = _el(b"\xa3", b"\x81\x00\x00\x00" + b"FAKE-AUDIO-FRAME")
+    cluster = _el(b"\x1f\x43\xb6\x75", _el(b"\xe7", b"\x00") + blk_aud + bg_text + bg_pgs)
 
     if not tracks_after_attachments:
         seg_body = info + tracks + cluster
@@ -82,6 +83,9 @@ def run_tests() -> None:
             ct_pgs, pgs_b = extract_mkv_subtitle_track(p, 3)
             assert pgs_b[:4] == b"CRPG" and len(pgs_b) > 16
 
+            ct_aud, aud_b = extract_mkv_audio_track(p, 1)
+            assert aud_b[:4] == b"\x1a\x45\xdf\xa3" and b"FAKE-AUDIO-FRAME" in aud_b and b"Hello MKV!" not in aud_b
+
             if not after:
                 srv = ThreadedRangeServer()
                 try:
@@ -94,6 +98,9 @@ def run_tests() -> None:
                         assert "Hello MKV!" in r.read().decode("utf-8")
                     with urllib.request.urlopen(f"{base}/mkv_sub/3", timeout=5) as r:
                         assert r.read()[:4] == b"CRPG"
+                    areq = urllib.request.Request(f"{base}/mkv_audio/1", headers={"Range": "bytes=0-15"})
+                    with urllib.request.urlopen(areq, timeout=5) as r:
+                        assert r.status == 206 and r.read(4) == b"\x1a\x45\xdf\xa3"
                 finally:
                     srv.stop()
             print(f"PASS synthetic MKV (tracks_after_attachments={after})")
