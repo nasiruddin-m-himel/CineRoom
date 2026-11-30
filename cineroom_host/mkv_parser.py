@@ -87,10 +87,11 @@ def _parse_content_encodings(buf: bytes | memoryview, start: int, end: int) -> t
 
 def _parse_tracks_element(
     buf: bytes | memoryview, start: int, end: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[int, tuple[int, bytes]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[int, tuple[int, bytes]], dict[int, bytes]]:
     audio_tracks: list[dict[str, Any]] = []
     sub_tracks: list[dict[str, Any]] = []
     encodings: dict[int, tuple[int, bytes]] = {}
+    raw_entries: dict[int, bytes] = {}
     p = start
     while p < end:
         id_o = _read_vint(buf, p, True)
@@ -145,6 +146,7 @@ def _parse_tracks_element(
                         "lang": clean_lang.lower(),
                         "codec": codec,
                     })
+                    raw_entries[tnum] = bytes(buf[p:de])
                 elif ttype == 17:
                     if re.match(r"^S_TEXT/", codec, re.IGNORECASE) or "WEBVTT" in codec.upper():
                         kind = "text"
@@ -164,7 +166,7 @@ def _parse_tracks_element(
                     if comp[0] >= 0:
                         encodings[tnum] = comp
         p = de
-    return audio_tracks, sub_tracks, encodings
+    return audio_tracks, sub_tracks, encodings, raw_entries
 
 
 def _parse_seek_head(buf: bytes | memoryview, start: int, end: int) -> dict[int, int]:
@@ -218,6 +220,9 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
     audio_tracks: list[dict[str, Any]] = []
     sub_tracks: list[dict[str, Any]] = []
     encodings: dict[int, tuple[int, bytes]] = {}
+    raw_entries: dict[int, bytes] = {}
+    ebml_raw = b""
+    info_raw = b""
     seeks: dict[int, int] = {}
 
     pos = 0
@@ -238,9 +243,13 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
             first_cluster_pos = pos
             break
         de = len(buf) if sz_o[2] else ds + sz_o[0]
-        if eid == 0x114D9B74:  # SeekHead
+        if eid == 0x1A45DFA3 and not sz_o[2]:  # EBML Header
+            ebml_raw = bytes(buf[pos:min(len(buf), de)])
+        elif eid == 0x114D9B74:  # SeekHead
             seeks.update(_parse_seek_head(buf, ds, min(len(buf), de)))
         elif eid == 0x1549A966:  # Info
+            if not sz_o[2]:
+                info_raw = bytes(buf[pos:min(len(buf), de)])
             ip = ds
             iend = min(len(buf), de)
             while ip < iend:
@@ -256,7 +265,7 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
                     timestamp_scale = _read_uint(buf, fds, fde - fds) or 1_000_000
                 ip = fde
         elif eid == 0x1654AE6B:  # Tracks
-            audio_tracks, sub_tracks, encodings = _parse_tracks_element(buf, ds, min(len(buf), de))
+            audio_tracks, sub_tracks, encodings, raw_entries = _parse_tracks_element(buf, ds, min(len(buf), de))
         if sz_o[2]:
             break
         pos = de
@@ -273,7 +282,7 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
                 if id_o and sz_o and id_o[0] == 0x1654AE6B and not sz_o[2]:
                     fh.seek(tpos + id_o[1] + sz_o[1])
                     tbuf = fh.read(min(sz_o[0], 2 * 1024 * 1024))
-                    audio_tracks, sub_tracks, encodings = _parse_tracks_element(tbuf, 0, len(tbuf))
+                    audio_tracks, sub_tracks, encodings, raw_entries = _parse_tracks_element(tbuf, 0, len(tbuf))
 
         if first_cluster_pos < 0 and 0x1F43B675 in seeks:
             first_cluster_pos = segment_data_start + seeks[0x1F43B675]
@@ -284,6 +293,9 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
         "audioTracks": audio_tracks,
         "subTracks": sub_tracks,
         "_encodings": encodings,
+        "_ebmlRaw": ebml_raw,
+        "_infoRaw": info_raw,
+        "_trackEntryRaw": raw_entries,
     }
 
 
@@ -459,3 +471,126 @@ def extract_mkv_subtitle_track(
         out.extend(struct.pack("<dI", start_ms, len(pay)))
         out.extend(pay)
     return "application/octet-stream", bytes(out)
+
+
+def _ebml_size(n: int) -> bytes:
+    if n < 0x0FFFFFFE:
+        return struct.pack(">I", 0x10000000 | n)
+    return struct.pack(">Q", 0x0100000000000000 | n)
+
+
+def extract_mkv_audio_track(path: str | Path, track_num: int) -> tuple[str, bytes]:
+    """Remux a single MKV audio track into a standalone audio/x-matroska container."""
+    meta = inspect_mkv_tracks(path)
+    track_entry = meta["_trackEntryRaw"].get(track_num)
+    if not track_entry:
+        raise ValueError(f"Audio track {track_num} not found in MKV")
+    first_cluster = meta["firstClusterPos"]
+    if first_cluster < 0:
+        raise ValueError("MKV has no Cluster data")
+
+    ebml_hdr = meta["_ebmlRaw"] or (
+        b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04"
+        b"\x42\xf3\x81\x08\x42\x82\x88matroska\x42\x87\x81\x04\x42\x85\x81\x02"
+    )
+    info_raw = meta["_infoRaw"] or (
+        b"\x15\x49\xa9\x66\x86\x2a\xd7\xb1\x83" + struct.pack(">I", meta["timestampScale"])[1:]
+    )
+    tracks_el = b"\x16\x54\xae\x6b" + _ebml_size(len(track_entry)) + track_entry
+
+    clusters = bytearray()
+    cur_cl: bytearray | None = None
+    has_audio = False
+
+    def flush_cluster() -> None:
+        nonlocal cur_cl, has_audio
+        if cur_cl is not None and has_audio:
+            clusters.extend(b"\x1f\x43\xb6\x75")
+            clusters.extend(_ebml_size(len(cur_cl)))
+            clusters.extend(cur_cl)
+        cur_cl = None
+        has_audio = False
+
+    p = Path(path)
+    fsize = p.stat().st_size
+    CHUNK = 8 * 1024 * 1024
+    with p.open("rb") as fh:
+        pos = first_cluster
+        buf_start = -1
+        buf = b""
+        mv = memoryview(b"")
+
+        def ensure(offset: int, need: int) -> int | None:
+            nonlocal buf_start, buf, mv
+            if offset >= fsize:
+                return None
+            if buf_start < 0 or offset < buf_start or offset + need > buf_start + len(buf):
+                fh.seek(offset)
+                buf = fh.read(max(need, CHUNK))
+                mv = memoryview(buf)
+                buf_start = offset
+                if not buf:
+                    return None
+            return offset - buf_start
+
+        while pos < fsize - 4:
+            rel = ensure(pos, 16)
+            if rel is None or rel + 4 > len(buf):
+                break
+            id_o = _read_vint(mv, rel, True)
+            if not id_o:
+                break
+            sz_o = _read_vint(mv, rel + id_o[1], False)
+            if not sz_o:
+                break
+            eid, idl, _ = id_o
+            sz, szl, unk = sz_o
+            ds = pos + idl + szl
+
+            if eid == 0x1F43B675:
+                flush_cluster()
+                cur_cl = bytearray()
+                pos = ds
+                continue
+            if unk:
+                pos = ds
+                continue
+
+            if eid == 0xE7 and cur_cl is not None:
+                rfull = ensure(pos, idl + szl + sz)
+                if rfull is not None and rfull + idl + szl + sz <= len(buf):
+                    cur_cl.extend(mv[rfull : rfull + idl + szl + sz])
+            elif eid == 0xA3 and cur_cl is not None:
+                r2 = ensure(ds, min(sz, 12))
+                if r2 is not None:
+                    tv = _read_vint(mv, r2, False)
+                    if tv and tv[0] == track_num:
+                        rfull = ensure(pos, idl + szl + sz)
+                        if rfull is not None and rfull + idl + szl + sz <= len(buf):
+                            cur_cl.extend(mv[rfull : rfull + idl + szl + sz])
+                            has_audio = True
+            elif eid == 0xA0 and cur_cl is not None:
+                rfull = ensure(pos, idl + szl + sz)
+                if rfull is not None and rfull + idl + szl + sz <= len(buf):
+                    gp = rfull + idl + szl
+                    gend = gp + sz
+                    matched = False
+                    while gp < gend:
+                        gid = _read_vint(mv, gp, True)
+                        gsz = _read_vint(mv, gp + gid[1], False) if gid else None
+                        if not gid or not gsz:
+                            break
+                        gds = gp + gid[1] + gsz[1]
+                        if gid[0] == 0xA1:
+                            tv = _read_vint(mv, gds, False)
+                            matched = bool(tv and tv[0] == track_num)
+                            break
+                        gp = gds + gsz[0]
+                    if matched:
+                        cur_cl.extend(mv[rfull : rfull + idl + szl + sz])
+                        has_audio = True
+            pos = ds + sz
+
+    flush_cluster()
+    seg_body = info_raw + tracks_el + bytes(clusters)
+    return "audio/x-matroska", ebml_hdr + b"\x18\x53\x80\x67" + _ebml_size(len(seg_body)) + seg_body
