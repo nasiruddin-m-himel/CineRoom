@@ -615,7 +615,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.1</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.2</div>
     </section>
 
     <aside class="sidebar">
@@ -733,7 +733,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.7.1";
+  const SITE_VERSION = "v2.7.2";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -3241,6 +3241,377 @@
     else refreshTrackSelectors();
   }
 
+  function parseMkvCues(buf, segmentDataStart, msScale) {
+    const pts = [];
+    let p = 0;
+    const headId = readEbmlVint(buf, 0, true);
+    const headSz = headId ? readEbmlVint(buf, headId.len, false) : null;
+    if (!headId || !headSz || headId.val !== 0x1c53bb6b) return pts;
+    p = headId.len + headSz.len;
+    const end = headSz.unknown ? buf.length : Math.min(buf.length, p + headSz.val);
+    while (p < end) {
+      const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+      const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+      const ds = p + idObj.len + szObj.len;
+      const de = Math.min(end, ds + szObj.val);
+      if (idObj.val === 0xbb) { // CuePoint
+        let cp = ds, timeMs = -1, clusterPos = -1;
+        while (cp < de) {
+          const cid = readEbmlVint(buf, cp, true); if (!cid) break;
+          const csz = readEbmlVint(buf, cp + cid.len, false); if (!csz) break;
+          const cds = cp + cid.len + csz.len;
+          const cde = Math.min(de, cds + csz.val);
+          if (cid.val === 0xb3) timeMs = readEbmlUint(buf, cds, cde - cds) * msScale;
+          else if (cid.val === 0xb7 && clusterPos < 0) {
+            let qp = cds;
+            while (qp < cde) {
+              const qid = readEbmlVint(buf, qp, true); if (!qid) break;
+              const qsz = readEbmlVint(buf, qp + qid.len, false); if (!qsz) break;
+              const qds = qp + qid.len + qsz.len;
+              const qde = Math.min(cde, qds + qsz.val);
+              if (qid.val === 0xf1 && clusterPos < 0) clusterPos = readEbmlUint(buf, qds, qde - qds);
+              qp = qde;
+            }
+          }
+          cp = cde;
+        }
+        if (timeMs >= 0 && clusterPos >= 0) pts.push({ timeMs, pos: segmentDataStart + clusterPos });
+      }
+      p = de;
+    }
+    pts.sort((a, b) => a.timeMs - b.timeMs);
+    return pts;
+  }
+
+  async function loadMkvCues(readSliceFn, meta) {
+    if (!meta || meta.cuePoints) return meta?.cuePoints || [];
+    meta.cuePoints = [];
+    const cueRel = meta.seeks && meta.seeks[0x1c53bb6b];
+    if (cueRel == null || !readSliceFn) return meta.cuePoints;
+    try {
+      const absPos = meta.segmentDataStart + cueRel;
+      const buf = await readSliceFn(absPos, 4 * 1024 * 1024);
+      if (buf && buf.length > 16) {
+        const msScale = (meta.timestampScale || 1000000) / 1e6;
+        meta.cuePoints = parseMkvCues(buf, meta.segmentDataStart, msScale);
+      }
+    } catch {}
+    return meta.cuePoints;
+  }
+
+  function downmixToStereo(channels) {
+    if (!channels || !channels.length) return null;
+    if (channels.length === 1) return [channels[0], channels[0]];
+    if (channels.length === 2) return [channels[0], channels[1]];
+    const n = channels[0].length;
+    const L = new Float32Array(n), R = new Float32Array(n);
+    const ch0 = channels[0], ch1 = channels[1], chC = channels[2];
+    const chLs = channels.length >= 6 ? channels[4] : channels[3];
+    const chRs = channels.length >= 6 ? channels[5] : channels[4];
+    for (let i = 0; i < n; i++) {
+      const c = chC ? chC[i] * 0.707 : 0;
+      const ls = chLs ? chLs[i] * 0.707 : 0;
+      const rs = chRs ? chRs[i] * 0.707 : 0;
+      L[i] = Math.max(-1, Math.min(1, (ch0[i] + c + ls) * 0.78));
+      R[i] = Math.max(-1, Math.min(1, (ch1[i] + c + rs) * 0.78));
+    }
+    return [L, R];
+  }
+
+  const wasmAc3Mods = {};
+  const wasmAc3 = {
+    active: false,
+    sessionId: 0,
+    ctx: null,
+    gain: null,
+    dec: null,
+    nodes: new Set(),
+    timer: null,
+    pumping: false,
+    readSliceFn: null,
+    totalSize: 0,
+    meta: null,
+    trackNum: 0,
+    readPos: 0,
+    clusterTsMs: 0,
+    nextCtxTime: 0,
+    scheduledUntilSec: 0,
+    firstScheduledSec: -1,
+  };
+
+  function isWasmAc3Codec(codec) {
+    return /A_AC3|A_EAC3/i.test(codec || "");
+  }
+
+  function flushWasmAc3Nodes() {
+    for (const src of wasmAc3.nodes) {
+      try { src.stop(); src.disconnect(); } catch {}
+    }
+    wasmAc3.nodes.clear();
+    wasmAc3.nextCtxTime = 0;
+    wasmAc3.scheduledUntilSec = video.currentTime || 0;
+    wasmAc3.firstScheduledSec = -1;
+    if (wasmAc3.dec) {
+      try { wasmAc3.dec.flush(); } catch {}
+    }
+  }
+
+  function stopWasmAc3() {
+    wasmAc3.sessionId++;
+    wasmAc3.active = false;
+    wasmAc3.pumping = false;
+    if (wasmAc3.timer) { clearInterval(wasmAc3.timer); wasmAc3.timer = null; }
+    flushWasmAc3Nodes();
+    if (wasmAc3.dec) {
+      try { wasmAc3.dec.free(); } catch {}
+      wasmAc3.dec = null;
+    }
+    if (wasmAc3.ctx) {
+      try { wasmAc3.ctx.close(); } catch {}
+      wasmAc3.ctx = null;
+      wasmAc3.gain = null;
+    }
+    if (!state.altAudioActive) video.muted = false;
+  }
+
+  function findCuePosForTime(meta, targetMs) {
+    const cues = meta?.cuePoints || [];
+    if (!cues.length) return meta.firstClusterPos;
+    let lo = 0, hi = cues.length - 1, best = meta.firstClusterPos;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid].timeMs <= targetMs) { best = cues[mid].pos; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return best;
+  }
+
+  function seekWasmAc3() {
+    if (!wasmAc3.active || !wasmAc3.meta) return;
+    flushWasmAc3Nodes();
+    const targetMs = Math.max(0, (video.currentTime || 0) * 1000);
+    wasmAc3.readPos = findCuePosForTime(wasmAc3.meta, targetMs);
+    wasmAc3.clusterTsMs = targetMs;
+    pumpWasmAc3(wasmAc3.sessionId);
+  }
+
+  function syncWasmAc3State(forceSeek = false) {
+    if (!wasmAc3.active) return;
+    if (!video.muted) video.muted = true;
+    if (wasmAc3.gain) wasmAc3.gain.gain.value = video.muted && !state.altAudioActive ? (video.volume ?? 1) : (video.volume ?? 1);
+    if (video.paused || video.ended) {
+      flushWasmAc3Nodes();
+    } else {
+      if (wasmAc3.ctx && wasmAc3.ctx.state === "suspended") wasmAc3.ctx.resume().catch(() => {});
+      if (forceSeek) seekWasmAc3();
+      else pumpWasmAc3(wasmAc3.sessionId);
+    }
+  }
+
+  async function pumpWasmAc3(sid) {
+    if (!wasmAc3.active || sid !== wasmAc3.sessionId || wasmAc3.pumping) return;
+    if (video.paused || video.seeking || video.ended || !wasmAc3.dec || !wasmAc3.ctx) return;
+    const nowV = video.currentTime || 0;
+    if (wasmAc3.scheduledUntilSec > nowV + 4.5) return;
+    if (wasmAc3.totalSize && wasmAc3.readPos >= wasmAc3.totalSize - 4) return;
+
+    wasmAc3.pumping = true;
+    try {
+      const meta = wasmAc3.meta;
+      const msScale = (meta.timestampScale || 1000000) / 1e6;
+      const enc = (meta.encodings || {})[wasmAc3.trackNum] || null;
+      const SLICE_LEN = 2 * 1024 * 1024;
+      const buf = await wasmAc3.readSliceFn(wasmAc3.readPos, SLICE_LEN);
+      if (!wasmAc3.active || sid !== wasmAc3.sessionId || !buf || buf.length < 8) {
+        wasmAc3.pumping = false;
+        return;
+      }
+
+      let rel = 0, lastCompleteRel = 0;
+      const pendingFrames = [];
+      let batchStartSec = -1, batchEndSec = -1;
+
+      const emitBatch = async () => {
+        if (!pendingFrames.length || !wasmAc3.active || sid !== wasmAc3.sessionId) return;
+        const tot = pendingFrames.reduce((s, a) => s + a.length, 0);
+        const merged = new Uint8Array(tot);
+        let off = 0;
+        for (const f of pendingFrames) { merged.set(f, off); off += f.length; }
+        pendingFrames.length = 0;
+
+        const out = wasmAc3.dec.decode(merged);
+        if (!out || !out.channelData || !out.channelData.length || !out.sampleRate) return;
+        const stereo = downmixToStereo(out.channelData);
+        if (!stereo || !stereo[0].length) return;
+
+        const ctx = wasmAc3.ctx;
+        const ab = ctx.createBuffer(2, stereo[0].length, out.sampleRate);
+        ab.copyToChannel(stereo[0], 0);
+        ab.copyToChannel(stereo[1], 1);
+
+        const rate = video.playbackRate || 1;
+        const bufDur = stereo[0].length / out.sampleRate;
+        const curV = video.currentTime || 0;
+        const curC = ctx.currentTime;
+        const desiredStart = curC + (batchStartSec - curV) / rate;
+
+        let playAt = wasmAc3.nextCtxTime && Math.abs(wasmAc3.nextCtxTime - desiredStart) <= 0.16
+          ? wasmAc3.nextCtxTime
+          : desiredStart;
+
+        let offsetSec = 0;
+        if (playAt < curC + 0.01) {
+          offsetSec = (curC + 0.01 - playAt) * rate;
+          playAt = curC + 0.01;
+        }
+        if (offsetSec >= bufDur) return;
+
+        const src = ctx.createBufferSource();
+        src.buffer = ab;
+        src.playbackRate.value = rate;
+        src.connect(wasmAc3.gain);
+        wasmAc3.nodes.add(src);
+        src.onended = () => { wasmAc3.nodes.delete(src); };
+        src.start(playAt, offsetSec);
+
+        wasmAc3.nextCtxTime = playAt + (bufDur - offsetSec) / rate;
+        wasmAc3.scheduledUntilSec = Math.max(wasmAc3.scheduledUntilSec, batchStartSec + bufDur);
+        batchStartSec = -1;
+      };
+
+      while (rel < buf.length - 4) {
+        const idObj = readEbmlVint(buf, rel, true); if (!idObj) break;
+        const szObj = readEbmlVint(buf, rel + idObj.len, false); if (!szObj) break;
+        const ds = rel + idObj.len + szObj.len;
+        if (idObj.val === 0x1f43b675 || szObj.unknown) {
+          rel = ds;
+          lastCompleteRel = rel;
+          continue;
+        }
+        const sz = szObj.val;
+        const de = ds + sz;
+        if (de > buf.length) {
+          if (idObj.val === 0xa3 && ds + 12 <= buf.length) {
+            const tv = readEbmlVint(buf, ds, false);
+            if (tv && tv.val !== wasmAc3.trackNum) { lastCompleteRel = de; break; }
+          } else if (idObj.val !== 0x1f43b675 && idObj.val !== 0xe7 && idObj.val !== 0xa0) {
+            lastCompleteRel = de; break;
+          }
+          break;
+        }
+
+        if (idObj.val === 0xe7) {
+          wasmAc3.clusterTsMs = readEbmlUint(buf, ds, sz) * msScale;
+        } else if (idObj.val === 0xa3) {
+          const tv = readEbmlVint(buf, ds, false);
+          if (tv && tv.val === wasmAc3.trackNum && sz > tv.len + 3) {
+            const dv = new DataView(buf.buffer, buf.byteOffset + ds, sz);
+            const tsSec = (wasmAc3.clusterTsMs + dv.getInt16(tv.len, false) * msScale) / 1000;
+            if (tsSec >= (video.currentTime || 0) - 0.08) {
+              const raw = buf.subarray(ds + tv.len + 3, de);
+              const pay = enc ? await decodeEbmlPayload(raw, enc) : raw;
+              if (batchStartSec < 0) batchStartSec = tsSec;
+              batchEndSec = tsSec;
+              pendingFrames.push(pay);
+              if (batchEndSec - batchStartSec >= 0.45) await emitBatch();
+            }
+          }
+        } else if (idObj.val === 0xa0) {
+          let gp = ds;
+          while (gp < de) {
+            const gid = readEbmlVint(buf, gp, true); if (!gid) break;
+            const gsz = readEbmlVint(buf, gp + gid.len, false); if (!gsz) break;
+            const gds = gp + gid.len + gsz.len;
+            const gde = Math.min(de, gds + gsz.val);
+            if (gid.val === 0xa1 && gde > gds + 4) {
+              const tv = readEbmlVint(buf, gds, false);
+              if (tv && tv.val === wasmAc3.trackNum && gde > gds + tv.len + 3) {
+                const dv = new DataView(buf.buffer, buf.byteOffset + gds, gde - gds);
+                const tsSec = (wasmAc3.clusterTsMs + dv.getInt16(tv.len, false) * msScale) / 1000;
+                if (tsSec >= (video.currentTime || 0) - 0.08) {
+                  const raw = buf.subarray(gds + tv.len + 3, gde);
+                  const pay = enc ? await decodeEbmlPayload(raw, enc) : raw;
+                  if (batchStartSec < 0) batchStartSec = tsSec;
+                  batchEndSec = tsSec;
+                  pendingFrames.push(pay);
+                  if (batchEndSec - batchStartSec >= 0.45) await emitBatch();
+                }
+              }
+              break;
+            }
+            gp = gde;
+          }
+        }
+        rel = de;
+        lastCompleteRel = rel;
+        if (wasmAc3.scheduledUntilSec > (video.currentTime || 0) + 5.5) break;
+      }
+      await emitBatch();
+      wasmAc3.readPos += lastCompleteRel || buf.length;
+    } catch {} finally {
+      wasmAc3.pumping = false;
+    }
+  }
+
+  async function startWasmAc3({ readSliceFn, totalSize, meta, trackNum, codec, label }) {
+    stopAltAudio();
+    stopWasmAc3();
+    const sid = wasmAc3.sessionId;
+    wasmAc3.active = true;
+    wasmAc3.readSliceFn = readSliceFn;
+    wasmAc3.totalSize = totalSize || 0;
+    wasmAc3.meta = meta;
+    wasmAc3.trackNum = trackNum;
+    video.muted = true;
+
+    showToast(`⏳ Starting Dolby decoder for "${label}"...`);
+    try {
+      const isEac3 = /EAC3/i.test(codec || "");
+      const modUrl = isEac3
+        ? "https://cdn.jsdelivr.net/npm/@audio/decode-eac3/+esm"
+        : "https://cdn.jsdelivr.net/npm/@audio/decode-ac3/+esm";
+      if (!wasmAc3Mods[modUrl]) wasmAc3Mods[modUrl] = await import(modUrl);
+      if (!wasmAc3.active || sid !== wasmAc3.sessionId) return;
+
+      const dec = await wasmAc3Mods[modUrl].decoder();
+      if (!wasmAc3.active || sid !== wasmAc3.sessionId) { try { dec.free(); } catch {} return; }
+      wasmAc3.dec = dec;
+
+      const ACtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new ACtx();
+      if (state.sinkId && typeof ctx.setSinkId === "function") {
+        await ctx.setSinkId(state.sinkId).catch(() => {});
+      }
+      const gain = ctx.createGain();
+      gain.gain.value = video.volume ?? 1;
+      gain.connect(ctx.destination);
+      wasmAc3.ctx = ctx;
+      wasmAc3.gain = gain;
+
+      await loadMkvCues(readSliceFn, meta);
+      if (!wasmAc3.active || sid !== wasmAc3.sessionId) return;
+
+      const targetMs = Math.max(0, (video.currentTime || 0) * 1000);
+      wasmAc3.readPos = findCuePosForTime(meta, targetMs);
+      wasmAc3.clusterTsMs = targetMs;
+      wasmAc3.scheduledUntilSec = video.currentTime || 0;
+      wasmAc3.timer = setInterval(() => pumpWasmAc3(sid), 180);
+
+      warnBanner.innerHTML = `🔊 <b>Dolby Digital active:</b> Decoding <b>${label}</b> directly in your browser (Commentary muted).`;
+      warnBanner.classList.add("show");
+      showToast(`🔊 Dolby Digital active: ${label}`);
+      if (!video.paused) {
+        await ctx.resume().catch(() => {});
+        pumpWasmAc3(sid);
+      }
+    } catch {
+      if (sid === wasmAc3.sessionId) {
+        stopWasmAc3();
+        showToast(`Could not load Dolby WASM decoder — check internet or use CineRoom-VLC.exe!`);
+      }
+    }
+  }
+
   function stopAltAudio() {
     state.altAudioActive = false;
     altAudio.pause();
@@ -3305,6 +3676,7 @@
     }
 
     if (video.audioTracks && video.audioTracks.length > 0) {
+      stopWasmAc3();
       stopAltAudio();
       for (let i = 0; i < video.audioTracks.length; i++) {
         video.audioTracks[i].enabled = (i === idx);
@@ -3313,6 +3685,19 @@
       return;
     }
 
+    if (isWasmAc3Codec(chosen.codec) && isBrowserUnsupportedAudio(chosen.codec) && state.mkvMeta && state.mkvReadSlice && chosen.trackNum != null) {
+      startWasmAc3({
+        readSliceFn: state.mkvReadSlice,
+        totalSize: state.localFile ? state.localFile.size : 0,
+        meta: state.mkvMeta,
+        trackNum: chosen.trackNum,
+        codec: chosen.codec,
+        label: chosen.label,
+      });
+      return;
+    }
+
+    stopWasmAc3();
     if (state.audioOptions.length <= 1) {
       stopAltAudio();
       showToast(`🔊 Audio: ${chosen.label}`);
@@ -3321,7 +3706,7 @@
 
     if (isBrowserUnsupportedAudio(chosen.codec)) {
       stopAltAudio();
-      showToast(`⚠️ "${chosen.label}" is Dolby/DTS — Chrome doesn't decode Dolby/DTS natively. Pick AAC/Opus or use CineRoom-VLC.exe!`);
+      showToast(`⚠️ "${chosen.label}" (${chosen.codec}) isn't supported in Chrome — use CineRoom-VLC.exe!`);
       return;
     }
 
@@ -3519,12 +3904,14 @@
 
   async function inspectLocalMkv(file) {
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopWasmAc3();
     stopAltAudio();
     state.audioOptions = [];
     state.subOptions = [];
     state.selectedAudioIdx = 0;
     state.selectedSubIdx = -1;
     state.mkvMeta = null;
+    state.mkvReadSlice = null;
     clearSubRenderers();
     $("btnExtractSubs").style.display = "none";
 
@@ -3533,21 +3920,24 @@
       return;
     }
     try {
-      const meta = await inspectMkvWithSeekHead(
-        async (off, len) => new Uint8Array(await file.slice(off, Math.min(file.size, off + len)).arrayBuffer()),
-        file.size,
-        4 * 1024 * 1024
-      );
+      const readSliceFn = async (off, len) => new Uint8Array(await file.slice(off, Math.min(file.size, off + len)).arrayBuffer());
+      const meta = await inspectMkvWithSeekHead(readSliceFn, file.size, 4 * 1024 * 1024);
       if (!meta) { refreshTrackSelectors(); return; }
       state.mkvMeta = meta;
+      state.mkvReadSlice = readSliceFn;
       state.audioOptions = meta.audioTracks;
-      const fpLocal = state.audioOptions.findIndex((a) => !isBrowserUnsupportedAudio(a.codec));
-      if (fpLocal > 0) state.selectedAudioIdx = fpLocal;
       state.subOptions = meta.subTracks.map((t) => ({
         index: t.index, label: t.label, lang: t.lang, kind: t.kind,
         text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
       }));
       refreshTrackSelectors();
+
+      if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
+        const a0 = state.audioOptions[0];
+        if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec)) {
+          applyLocalAudioIndex(0, false);
+        }
+      }
 
       const hasRenderable = state.subOptions.some((s) => s.kind === "text" || s.kind === "pgs");
       if (hasRenderable && meta.firstClusterPos >= 0) {
@@ -3564,6 +3954,12 @@
     const baseDir = slashIdx > 8 ? streamUrl.slice(0, slashIdx) : "";
     const subUrl = baseDir ? `${baseDir}/sub.vtt` : "";
     const tracksUrl = baseDir ? `${baseDir}/mkv_tracks.json` : "";
+    const rangeRead = async (off, len) => {
+      const end = off + Math.min(len, 4 * 1024 * 1024) - 1;
+      const r = await fetch(streamUrl, { headers: { Range: `bytes=${off}-${end}` } });
+      if (!r.ok) return null;
+      return new Uint8Array(await r.arrayBuffer());
+    };
 
     const [subRes, tracksRes] = await Promise.allSettled([
       subUrl ? fetch(subUrl).then((r) => (r.ok ? r.text() : null)).catch(() => null) : Promise.resolve(null),
@@ -3574,23 +3970,25 @@
     const hostVtt = subRes.status === "fulfilled" && subRes.value && subRes.value.startsWith("WEBVTT") ? subRes.value : "";
     let tracksMeta = tracksRes.status === "fulfilled" ? tracksRes.value : null;
 
-    if ((!tracksMeta || (!tracksMeta.audioTracks?.length && !tracksMeta.subTracks?.length)) && isMkvName) {
+    let parsedHdr = null;
+    if (isMkvName) {
       try {
-        tracksMeta = await inspectMkvWithSeekHead(async (off, len) => {
-          const end = off + Math.min(len, 1024 * 1024) - 1;
-          const r = await fetch(streamUrl, { headers: { Range: `bytes=${off}-${end}` } });
-          if (!r.ok) return null;
-          return new Uint8Array(await r.arrayBuffer());
-        }, 0, 512 * 1024);
+        const headLen = (!tracksMeta || (!tracksMeta.audioTracks?.length && !tracksMeta.subTracks?.length)) ? 512 * 1024 : 65536;
+        parsedHdr = await inspectMkvWithSeekHead(rangeRead, 0, headLen);
       } catch {}
+    }
+    if (!tracksMeta || (!tracksMeta.audioTracks?.length && !tracksMeta.subTracks?.length)) {
+      tracksMeta = parsedHdr;
     }
 
     if (state.activeStreamUrl !== streamUrl) return;
+    if (parsedHdr) {
+      state.mkvMeta = parsedHdr;
+      state.mkvReadSlice = rangeRead;
+    }
     if (tracksMeta) {
       const streamBaseForTracks = tracksRes.status === "fulfilled" && tracksRes.value ? baseDir : "";
       state.audioOptions = (tracksMeta.audioTracks || []).map((a) => ({ ...a, streamBase: streamBaseForTracks }));
-      const fpStream = state.audioOptions.findIndex((a) => !isBrowserUnsupportedAudio(a.codec));
-      if (fpStream > 0) state.selectedAudioIdx = fpStream;
       for (const t of (tracksMeta.subTracks || [])) {
         addOrUpdateSubOption({
           label: t.label, lang: t.lang || "", kind: t.kind || classifySubCodec(t.codec || ""),
@@ -3598,6 +3996,12 @@
         });
       }
       refreshTrackSelectors();
+      if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
+        const a0 = state.audioOptions[0];
+        if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec) && state.mkvMeta) {
+          applyLocalAudioIndex(0, false);
+        }
+      }
     }
 
     if (hostVtt) {
@@ -3621,12 +4025,14 @@
     state.activeStreamUrl = "";
     state.activeStreamName = "";
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopWasmAc3();
     stopAltAudio();
     state.audioOptions = [];
     state.subOptions = [];
     state.selectedAudioIdx = 0;
     state.selectedSubIdx = -1;
     state.mkvMeta = null;
+    state.mkvReadSlice = null;
     clearSubRenderers();
     $("btnExtractSubs").style.display = "none";
     video.removeAttribute("crossOrigin");
@@ -3684,6 +4090,7 @@
     state.activeStreamUrl = "";
     state.activeStreamName = "";
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopWasmAc3();
     stopAltAudio();
     clearSubRenderers();
     video.removeAttribute("crossOrigin");
@@ -4019,6 +4426,7 @@
           state.sinkId = dev.deviceId;
           await video.setSinkId(dev.deviceId);
           if (typeof altAudio.setSinkId === "function") await altAudio.setSinkId(dev.deviceId).catch(() => {});
+          if (wasmAc3.ctx && typeof wasmAc3.ctx.setSinkId === "function") await wasmAc3.ctx.setSinkId(dev.deviceId).catch(() => {});
           $("btnAudioOut").textContent = dev.label ? `🎧 ${dev.label.slice(0, 18)}` : "🎧 Output";
           showToast(`🎧 Audio output: ${dev.label || "Selected device"}`);
         }
@@ -4030,12 +4438,12 @@
     });
   }
 
-  video.addEventListener("play", () => syncAltAudioToVideo(true));
-  video.addEventListener("pause", () => syncAltAudioToVideo(false));
-  video.addEventListener("seeking", () => syncAltAudioToVideo(true));
-  video.addEventListener("seeked", () => syncAltAudioToVideo(true));
-  video.addEventListener("ratechange", () => syncAltAudioToVideo(false));
-  video.addEventListener("volumechange", () => syncAltAudioToVideo(false));
+  video.addEventListener("play", () => { syncAltAudioToVideo(true); syncWasmAc3State(true); });
+  video.addEventListener("pause", () => { syncAltAudioToVideo(false); syncWasmAc3State(false); });
+  video.addEventListener("seeking", () => { syncAltAudioToVideo(true); if (wasmAc3.active) flushWasmAc3Nodes(); });
+  video.addEventListener("seeked", () => { syncAltAudioToVideo(true); syncWasmAc3State(true); });
+  video.addEventListener("ratechange", () => { syncAltAudioToVideo(false); syncWasmAc3State(true); });
+  video.addEventListener("volumechange", () => { syncAltAudioToVideo(false); syncWasmAc3State(false); });
   video.addEventListener("timeupdate", () => syncAltAudioToVideo(false));
 
   $("btnConnect").addEventListener("click", () => state.connected ? disconnectRoom() : connectRoom());
