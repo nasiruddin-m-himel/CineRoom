@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 import os
 import re
 import secrets
@@ -15,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, unquote
+
+from mkv_parser import extract_mkv_subtitle_track, inspect_mkv_tracks
 
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 _CHUNK_SIZE = 262144  # 256 KB
@@ -81,6 +85,9 @@ class _RangeHTTPServer(ThreadingHTTPServer):
         self.movie_size: int = 0
         self.movie_mime: str = "video/mp4"
         self.vtt_bytes: bytes | None = None
+        self.mkv_tracks: dict[str, Any] | None = None
+        self._mkv_sub_cache: dict[int, tuple[str, bytes]] = {}
+        self._mkv_lock = threading.Lock()
         self.stopping = False
         self._stats_lock = threading.Lock()
         self._bytes_sent = 0
@@ -118,6 +125,19 @@ class _StreamHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Range")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
 
+    def _send_json(self, code: int, obj: Any, send_body: bool) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if send_body:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self._send_cors_headers()
@@ -139,6 +159,62 @@ class _StreamHandler(BaseHTTPRequestHandler):
             self._send_cors_headers()
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+
+        if parts[1] == "mkv_tracks.json":
+            if srv.mkv_tracks is None:
+                self._send_json(200, {"audioTracks": [], "subTracks": []}, send_body)
+                return
+            payload = {
+                "timestampScale": srv.mkv_tracks["timestampScale"],
+                "audioTracks": srv.mkv_tracks["audioTracks"],
+                "subTracks": srv.mkv_tracks["subTracks"],
+            }
+            self._send_json(200, payload, send_body)
+            return
+
+        if len(parts) >= 3 and parts[1] == "mkv_sub":
+            if srv.movie_path is None or not srv.movie_path.is_file():
+                self.send_response(404)
+                self._send_cors_headers()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            m = re.match(r"^(\d+)", parts[2])
+            if not m:
+                self.send_response(400)
+                self._send_cors_headers()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            track_num = int(m.group(1))
+            try:
+                with srv._mkv_lock:
+                    cached = srv._mkv_sub_cache.get(track_num)
+                    if cached is None:
+                        cached = extract_mkv_subtitle_track(srv.movie_path, track_num)
+                        srv._mkv_sub_cache[track_num] = cached
+                ctype, raw_bytes = cached
+            except Exception:
+                self.send_response(404)
+                self._send_cors_headers()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            use_gzip = "gzip" in (self.headers.get("Accept-Encoding") or "").lower() and len(raw_bytes) > 4096
+            body = gzip.compress(raw_bytes, compresslevel=1) if use_gzip else raw_bytes
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", ctype)
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if send_body:
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
             return
 
         if parts[1] == "sub.vtt":
@@ -247,6 +323,11 @@ class ThreadedRangeServer:
         srv.movie_path = mp
         srv.movie_size = mp.stat().st_size
         srv.movie_mime = guess_mime(mp)
+        if mp.suffix.lower() == ".mkv":
+            try:
+                srv.mkv_tracks = inspect_mkv_tracks(mp)
+            except Exception:
+                srv.mkv_tracks = None
         if subtitle_path:
             sp = Path(subtitle_path)
             if sp.is_file():
