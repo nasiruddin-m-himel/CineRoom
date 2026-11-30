@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, unquote
 
-from mkv_parser import extract_mkv_subtitle_track, inspect_mkv_tracks
+from mkv_parser import extract_mkv_audio_track, extract_mkv_subtitle_track, inspect_mkv_tracks
 
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
 _CHUNK_SIZE = 262144  # 256 KB
@@ -87,6 +87,7 @@ class _RangeHTTPServer(ThreadingHTTPServer):
         self.vtt_bytes: bytes | None = None
         self.mkv_tracks: dict[str, Any] | None = None
         self._mkv_sub_cache: dict[int, tuple[str, bytes]] = {}
+        self._mkv_audio_cache: dict[int, tuple[str, bytes]] = {}
         self._mkv_lock = threading.Lock()
         self.stopping = False
         self._stats_lock = threading.Lock()
@@ -124,6 +125,41 @@ class _StreamHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Range")
         self.send_header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
+
+    def _send_empty(self, code: int) -> None:
+        self.send_response(code)
+        self._send_cors_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _prepare_range(self, size: int, mime: str) -> tuple[int, int, bool] | None:
+        range_hdr = self.headers.get("Range")
+        start, end, is_partial = 0, size - 1, False
+        if range_hdr:
+            m = re.match(r"bytes=(\d+)-(\d*)", range_hdr.strip(), re.IGNORECASE)
+            if m:
+                is_partial = True
+                start = int(m.group(1))
+                if m.group(2):
+                    end = min(size - 1, int(m.group(2)))
+                if start < 0 or start >= size or end < start:
+                    self.send_response(416)
+                    self._send_cors_headers()
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+        length = end - start + 1
+        self.send_response(206 if is_partial else 200)
+        self._send_cors_headers()
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-store")
+        if is_partial:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(length))
+        self.end_headers()
+        return start, length, is_partial
 
     def _send_json(self, code: int, obj: Any, send_body: bool) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -217,6 +253,41 @@ class _StreamHandler(BaseHTTPRequestHandler):
                     pass
             return
 
+        if len(parts) >= 3 and parts[1] == "mkv_audio":
+            if srv.movie_path is None or not srv.movie_path.is_file():
+                self._send_empty(404)
+                return
+            m = re.match(r"^(\d+)", parts[2])
+            if not m:
+                self._send_empty(400)
+                return
+            track_num = int(m.group(1))
+            try:
+                with srv._mkv_lock:
+                    cached = srv._mkv_audio_cache.get(track_num)
+                    if cached is None:
+                        cached = extract_mkv_audio_track(srv.movie_path, track_num)
+                        srv._mkv_audio_cache[track_num] = cached
+                ctype, raw_bytes = cached
+            except Exception:
+                self._send_empty(404)
+                return
+            rng = self._prepare_range(len(raw_bytes), ctype)
+            if rng is None or not send_body:
+                return
+            start, length, _ = rng
+            try:
+                mv = memoryview(raw_bytes)[start : start + length]
+                for off in range(0, length, _CHUNK_SIZE):
+                    if srv.stopping:
+                        break
+                    piece = mv[off : off + _CHUNK_SIZE]
+                    self.wfile.write(piece)
+                    srv.record_bytes(len(piece))
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            return
+
         if parts[1] == "sub.vtt":
             if not srv.vtt_bytes:
                 self.send_response(404)
@@ -237,46 +308,13 @@ class _StreamHandler(BaseHTTPRequestHandler):
             return
 
         if srv.movie_path is None or not srv.movie_path.is_file():
-            self.send_response(404)
-            self._send_cors_headers()
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self._send_empty(404)
             return
 
-        size = srv.movie_size
-        range_hdr = self.headers.get("Range")
-        start = 0
-        end = size - 1
-        is_partial = False
-
-        if range_hdr:
-            m = re.match(r"bytes=(\d+)-(\d*)", range_hdr.strip(), re.IGNORECASE)
-            if m:
-                is_partial = True
-                start = int(m.group(1))
-                if m.group(2):
-                    end = min(size - 1, int(m.group(2)))
-                if start < 0 or start >= size or end < start:
-                    self.send_response(416)
-                    self._send_cors_headers()
-                    self.send_header("Content-Range", f"bytes */{size}")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-
-        length = end - start + 1
-        self.send_response(206 if is_partial else 200)
-        self._send_cors_headers()
-        self.send_header("Content-Type", srv.movie_mime)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Cache-Control", "no-store")
-        if is_partial:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Content-Length", str(length))
-        self.end_headers()
-
-        if not send_body:
+        rng = self._prepare_range(srv.movie_size, srv.movie_mime)
+        if rng is None or not send_body:
             return
+        start, length, _ = rng
 
         try:
             with srv.movie_path.open("rb") as fh:
