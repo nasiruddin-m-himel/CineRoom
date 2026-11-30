@@ -215,6 +215,7 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
         buf = fh.read(read_head)
 
     timestamp_scale = 1_000_000
+    duration_raw = 0.0
     first_cluster_pos = -1
     segment_data_start = 0
     audio_tracks: list[dict[str, Any]] = []
@@ -263,6 +264,12 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
                 fde = min(iend, fds + fsz[0])
                 if fid[0] == 0x2AD7B1:
                     timestamp_scale = _read_uint(buf, fds, fde - fds) or 1_000_000
+                elif fid[0] == 0x4489:  # Duration (float32 or float64)
+                    ln = fde - fds
+                    if ln == 4:
+                        duration_raw = struct.unpack_from(">f", buf, fds)[0]
+                    elif ln == 8:
+                        duration_raw = struct.unpack_from(">d", buf, fds)[0]
                 ip = fde
         elif eid == 0x1654AE6B:  # Tracks
             audio_tracks, sub_tracks, encodings, raw_entries = _parse_tracks_element(buf, ds, min(len(buf), de))
@@ -289,6 +296,7 @@ def inspect_mkv_tracks(path: str | Path) -> dict[str, Any]:
 
     return {
         "timestampScale": timestamp_scale,
+        "durationSec": max(0.0, duration_raw * (timestamp_scale / 1e9)),
         "firstClusterPos": first_cluster_pos,
         "audioTracks": audio_tracks,
         "subTracks": sub_tracks,
