@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>CineRoom — Watch Together</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
 <style>
   :root {
     --bg: #0a0c13;
@@ -577,6 +578,7 @@
           <span class="track-lbl" style="margin-left:4px;">💬 Subs</span>
           <select id="selSub" class="input track-sel"><option value="-1">Off</option></select>
           <button id="btnExtractSubs" class="btn btn-sm btn-cyan" style="display:none;">⚡ Extract MKV Subs</button>
+          <button id="btnCompatMode" class="btn btn-sm btn-amber" style="display:none;" title="Switch to H.264+AAC browser-compatible stream (fixes 10-bit x265 black screen)">⚡ Fix Black Screen</button>
         </div>
         <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
           <input id="chkSyncTracks" type="checkbox" checked />
@@ -615,7 +617,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.2</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.8.0</div>
     </section>
 
     <aside class="sidebar">
@@ -733,7 +735,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.7.2";
+  const SITE_VERSION = "v2.8.0";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -1072,6 +1074,9 @@
     mkvExtracting: false,
     altAudioActive: false,
     altAudioUrl: "",
+    compatMode: false,
+    hls: null,
+    blackCheckTimer: null,
     sinkId: "",
     selectedAudioIdx: 0,
     selectedSubIdx: -1,
@@ -1806,6 +1811,8 @@
   function stopViewerStream(clearVideo = true) {
     clearTimeout(state.p2pConnectTimer);
     clearTimeout(state.p2pDisconnectTimer);
+    if (typeof destroyHls === "function") destroyHls();
+    $("btnCompatMode").style.display = "none";
     state.p2pConnectStatus = "";
     state.streamTransport = "none";
     state.viewerPendingIce = [];
@@ -3667,12 +3674,99 @@
     syncAltAudioToVideo(true);
   }
 
+  function destroyHls() {
+    clearTimeout(state.blackCheckTimer);
+    state.blackCheckTimer = null;
+    if (state.hls) {
+      try { state.hls.destroy(); } catch {}
+      state.hls = null;
+    }
+    state.compatMode = false;
+    if ($("btnCompatMode")) $("btnCompatMode").textContent = "⚡ Fix Black Screen";
+  }
+
+  function enableCompatStreamMode(audioIdx = 0) {
+    if (!state.activeStreamUrl) {
+      showToast("Compat mode works on Stream URLs from CineRoom-Host.exe");
+      return;
+    }
+    const slashIdx = state.activeStreamUrl.lastIndexOf("/");
+    const baseDir = slashIdx > 8 ? state.activeStreamUrl.slice(0, slashIdx) : "";
+    if (!baseDir) return;
+
+    const resumeTime = video.currentTime || 0;
+    const wasPlaying = !video.paused && !video.ended;
+    stopWasmAc3();
+    stopAltAudio();
+    destroyHls();
+    state.compatMode = true;
+    $("btnCompatMode").style.display = "inline-flex";
+    $("btnCompatMode").textContent = "⚡ Compat: ON";
+    warnBanner.innerHTML = `⚡ <b>Compat H.264 mode active:</b> Streaming live H.264 + stereo AAC converted from the host (fixes 10-bit x265 black screen &amp; Dolby audio).`;
+    warnBanner.classList.add("show");
+
+    const m3u8Url = `${baseDir}/compat.m3u8?a=${Math.max(0, audioIdx)}`;
+    if (typeof Hls !== "undefined" && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        manifestLoadingTimeOut: 25000,
+        fragLoadingTimeOut: 30000,
+        startPosition: resumeTime > 0.5 ? resumeTime : -1,
+      });
+      state.hls = hls;
+      hls.loadSource(m3u8Url);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (resumeTime > 0.5) video.currentTime = resumeTime;
+        if (wasPlaying) video.play().catch(() => {});
+        showToast("🎬 Browser Compat H.264+AAC stream ready!");
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (data && data.fatal) {
+          showToast("Compat stream interrupted — click Fix Black Screen to retry or use CineRoom-VLC.exe");
+        }
+      });
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = m3u8Url;
+      if (resumeTime > 0.5) video.currentTime = resumeTime;
+      if (wasPlaying) video.play().catch(() => {});
+    } else {
+      showToast("HLS playback unsupported in this browser — open Stream URL in Chrome or CineRoom-VLC.exe");
+    }
+  }
+
+  function scheduleBlackScreenCheck() {
+    clearTimeout(state.blackCheckTimer);
+    if (state.compatMode) return;
+    const checkNow = () => {
+      if (state.compatMode || !state.movieUrl) return;
+      if (video.readyState >= 1 && video.videoWidth === 0) {
+        if (state.sourceType === "direct_url") {
+          showToast("🖤 10-bit x265 black screen detected — switching to H.264 Compat stream...");
+          enableCompatStreamMode(Math.max(0, state.selectedAudioIdx));
+        } else if (state.sourceType === "local") {
+          warnBanner.innerHTML = `🖤 <b>Black screen (10-bit x265/HEVC isn't supported by Chrome on this PC):</b> Ask the host for a <b>🌐 Stream URL</b> from <b>CineRoom-Host.exe</b> (auto-converts live to H.264!), or open this file in <b>CineRoom-VLC.exe</b>.`;
+          warnBanner.classList.add("show");
+          showToast("🖤 10-bit x265 unsupported on this Chrome — use Host Stream URL or CineRoom-VLC.exe!");
+        }
+      }
+    };
+    video.addEventListener("loadeddata", () => { if (!state.compatMode && video.videoWidth === 0) checkNow(); }, { once: true });
+    state.blackCheckTimer = setTimeout(checkNow, 2200);
+  }
+
   async function applyLocalAudioIndex(idx, broadcast = true) {
     state.selectedAudioIdx = idx;
     const chosen = state.audioOptions[idx] || { index: idx, label: `Track ${idx + 1}`, lang: "", codec: "" };
     refreshTrackSelectors();
     if (broadcast && state.connected && $("chkSyncTracks").checked) {
       sendEvent("track_change", { kind: "audio", index: idx, label: chosen.label, lang: chosen.lang || "", disabled: false });
+    }
+    if (state.compatMode && state.sourceType === "direct_url") {
+      enableCompatStreamMode(idx);
+      return;
     }
 
     if (video.audioTracks && video.audioTracks.length > 0) {
@@ -3996,7 +4090,7 @@
         });
       }
       refreshTrackSelectors();
-      if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
+      if (!state.compatMode && state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
         const a0 = state.audioOptions[0];
         if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec) && state.mkvMeta) {
           applyLocalAudioIndex(0, false);
@@ -4069,11 +4163,13 @@
     inspectStreamMkvTracks(clean, isMkvName);
 
     if (isMkvName) {
-      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original MKV quality. If a browser has no sound on Dolby AC3/DTS audio, Windows users can also open the URL in VLC or use MP4.`;
+      $("btnCompatMode").style.display = "inline-flex";
+      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original MKV quality. If video is black on 10-bit x265, CineRoom auto-switches to Compat H.264 mode (or click <b>⚡ Fix Black Screen</b>).`;
       warnBanner.classList.add("show");
     } else warnBanner.classList.remove("show");
 
     video.onloadedmetadata = () => {
+      scheduleBlackScreenCheck();
       if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
       renderMembers(); checkDurationMismatch(); updateRadarUI();
     };
@@ -4092,7 +4188,9 @@
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
     stopWasmAc3();
     stopAltAudio();
+    destroyHls();
     clearSubRenderers();
+    $("btnCompatMode").style.display = "none";
     video.removeAttribute("crossOrigin");
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
     state.localFile = file;
@@ -4112,6 +4210,7 @@
     } else warnBanner.classList.remove("show");
 
     video.onloadedmetadata = () => {
+      scheduleBlackScreenCheck();
       if (video.audioTracks && video.audioTracks.length > 0 && !state.audioOptions.length) {
         state.audioOptions = Array.from(video.audioTracks).map((t, i) => ({
           index: i,
@@ -4408,6 +4507,7 @@
   $("selAudio").addEventListener("change", (e) => applyLocalAudioIndex(parseInt(e.target.value, 10) || 0, true));
   $("selSub").addEventListener("change", (e) => applyLocalSubIndex(parseInt(e.target.value, 10), true));
   $("btnExtractSubs").addEventListener("click", () => runMkvSubtitleExtract(true));
+  $("btnCompatMode").addEventListener("click", () => enableCompatStreamMode(Math.max(0, state.selectedAudioIdx)));
 
   if (typeof video.setSinkId === "function" && navigator.mediaDevices && (navigator.mediaDevices.selectAudioOutput || navigator.mediaDevices.enumerateDevices)) {
     $("btnAudioOut").style.display = "inline-flex";
