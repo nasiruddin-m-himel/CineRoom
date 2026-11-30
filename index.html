@@ -123,6 +123,10 @@
   }
 
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+  .pgs-canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; pointer-events: none; z-index: 6;
+  }
   video::cue { font-size: 1px; color: transparent; background: transparent; }
   .sub-overlay {
     position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%);
@@ -484,6 +488,7 @@
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
         <video id="video" controls playsinline preload="metadata" controlsList="nofullscreen"></video>
+        <canvas id="pgsCanvas" class="pgs-canvas"></canvas>
         <div id="subOverlay" class="sub-overlay"></div>
 
         <div id="dropOverlay" class="drop-overlay">
@@ -608,7 +613,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.6.4</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.7.0</div>
     </section>
 
     <aside class="sidebar">
@@ -726,7 +731,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.6.4";
+  const SITE_VERSION = "v2.7.0";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -1057,8 +1062,10 @@
     activeStreamName: "",
     subUrl: null,
     audioOptions: [], // [{ index, label, lang }]
-    subOptions: [],   // [{ index, label, lang, text, trackNum, codec, extracted }]
-    mkvMeta: null,    // { timestampScale, firstClusterPos, subTracks }
+    subOptions: [],   // [{ index, label, lang, text, pgsCues, kind, trackNum, codec }]
+    pgsCues: [],      // [{ startMs, pay }]
+    pgsLastIdx: -1,
+    mkvMeta: null,    // { timestampScale, firstClusterPos, subTracks, encodings }
     mkvExtracting: false,
     selectedAudioIdx: 0,
     selectedSubIdx: -1,
@@ -2507,35 +2514,78 @@
     return decUtf8(buf.subarray(pos, pos + len)).replace(/\0+$/g, "").trim();
   }
 
-  function parseMkvTracksFromHeader(buf) {
-    let pos = 0, timestampScale = 1000000, firstClusterPos = -1;
-    const audioTracks = [], subTracks = [];
+  function classifySubCodec(codec) {
+    if (/^S_TEXT\//i.test(codec) || /WEBVTT/i.test(codec)) return "text";
+    if (/^S_HDMV\/PGS$/i.test(codec)) return "pgs";
+    return "other";
+  }
 
-    const parseTrackEntry = (start, end) => {
-      let p = start, trackNum = 0, trackType = 0, codec = "", lang = "", name = "";
-      while (p < end) {
-        const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
-        const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
-        const ds = p + idObj.len + szObj.len;
-        const de = Math.min(end, ds + szObj.val);
-        if (idObj.val === 0xd7) trackNum = readEbmlUint(buf, ds, de - ds);
-        else if (idObj.val === 0x83) trackType = readEbmlUint(buf, ds, de - ds);
-        else if (idObj.val === 0x86) codec = readEbmlStr(buf, ds, de - ds);
-        else if (idObj.val === 0x22b59c || idObj.val === 0x22b59d) { if (!lang) lang = readEbmlStr(buf, ds, de - ds); }
-        else if (idObj.val === 0x536e) name = readEbmlStr(buf, ds, de - ds);
-        p = de;
+  function parseContentEncodings(buf, start, end) {
+    let algo = -1, settings = null, p = start;
+    while (p < end) {
+      const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+      const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+      const ds = p + idObj.len + szObj.len;
+      const de = Math.min(end, ds + szObj.val);
+      if (idObj.val === 0x6240 || idObj.val === 0x5034) {
+        const sub = parseContentEncodings(buf, ds, de);
+        if (sub.algo >= 0) algo = sub.algo;
+        if (sub.settings) settings = sub.settings;
+      } else if (idObj.val === 0x4254) {
+        algo = readEbmlUint(buf, ds, de - ds);
+      } else if (idObj.val === 0x4255) {
+        settings = buf.slice(ds, de);
       }
-      if (!trackNum) return;
-      const cleanLang = (lang && lang !== "und") ? lang : "";
-      const parts = [name, cleanLang ? cleanLang.toUpperCase() : "", codec.replace(/^[AS]_/, "")].filter(Boolean);
-      const label = parts.join(" • ") || `Track ${trackNum}`;
-      if (trackType === 2) {
-        audioTracks.push({ index: audioTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec });
-      } else if (trackType === 17) {
-        const isText = /^S_TEXT\//i.test(codec);
-        subTracks.push({ index: subTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec, isText });
+      p = de;
+    }
+    return { algo, settings };
+  }
+
+  function parseTracksSection(buf, start, end) {
+    const audioTracks = [], subTracks = [], encodings = {};
+    let p = start;
+    while (p < end) {
+      const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
+      const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
+      const ds = p + idObj.len + szObj.len;
+      const de = Math.min(end, ds + szObj.val);
+      if (idObj.val === 0xae) {
+        let ep = ds, trackNum = 0, trackType = 0, codec = "", lang = "", name = "", enc = null;
+        while (ep < de) {
+          const fid = readEbmlVint(buf, ep, true); if (!fid) break;
+          const fsz = readEbmlVint(buf, ep + fid.len, false); if (!fsz) break;
+          const fds = ep + fid.len + fsz.len;
+          const fde = Math.min(de, fds + fsz.val);
+          if (fid.val === 0xd7) trackNum = readEbmlUint(buf, fds, fde - fds);
+          else if (fid.val === 0x83) trackType = readEbmlUint(buf, fds, fde - fds);
+          else if (fid.val === 0x86) codec = readEbmlStr(buf, fds, fde - fds);
+          else if (fid.val === 0x22b59c || fid.val === 0x22b59d) { if (!lang) lang = readEbmlStr(buf, fds, fde - fds); }
+          else if (fid.val === 0x536e) name = readEbmlStr(buf, fds, fde - fds);
+          else if (fid.val === 0x6d80) enc = parseContentEncodings(buf, fds, fde);
+          ep = fde;
+        }
+        if (trackNum) {
+          const cleanLang = (lang && lang !== "und") ? lang : "";
+          const parts = [name, cleanLang ? cleanLang.toUpperCase() : "", codec.replace(/^[AS]_/, "")].filter(Boolean);
+          const label = parts.join(" • ") || `Track ${trackNum}`;
+          if (trackType === 2) {
+            audioTracks.push({ index: audioTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec });
+          } else if (trackType === 17) {
+            const kind = classifySubCodec(codec);
+            subTracks.push({ index: subTracks.length, trackNum, label, lang: cleanLang.toLowerCase(), codec, kind, isText: kind === "text" });
+            if (enc && enc.algo >= 0) encodings[trackNum] = enc;
+          }
+        }
       }
-    };
+      p = de;
+    }
+    return { audioTracks, subTracks, encodings };
+  }
+
+  function parseMkvTracksFromHeader(buf) {
+    let pos = 0, timestampScale = 1000000, firstClusterPos = -1, segmentDataStart = 0;
+    let audioTracks = [], subTracks = [], encodings = {};
+    const seeks = {};
 
     const parseInfo = (start, end) => {
       let p = start;
@@ -2549,14 +2599,26 @@
       }
     };
 
-    const parseTracks = (start, end) => {
+    const parseSeekHead = (start, end) => {
       let p = start;
       while (p < end) {
         const idObj = readEbmlVint(buf, p, true); if (!idObj) break;
         const szObj = readEbmlVint(buf, p + idObj.len, false); if (!szObj) break;
         const ds = p + idObj.len + szObj.len;
         const de = Math.min(end, ds + szObj.val);
-        if (idObj.val === 0xae) parseTrackEntry(ds, de);
+        if (idObj.val === 0x4dbb) {
+          let sp = ds, seekId = 0, seekPos = -1;
+          while (sp < de) {
+            const fid = readEbmlVint(buf, sp, true); if (!fid) break;
+            const fsz = readEbmlVint(buf, sp + fid.len, false); if (!fsz) break;
+            const fds = sp + fid.len + fsz.len;
+            const fde = Math.min(de, fds + fsz.val);
+            if (fid.val === 0x53ab) seekId = readEbmlUint(buf, fds, fde - fds);
+            else if (fid.val === 0x53ac) seekPos = readEbmlUint(buf, fds, fde - fds);
+            sp = fde;
+          }
+          if (seekId && seekPos >= 0 && seeks[seekId] == null) seeks[seekId] = seekPos;
+        }
         p = de;
       }
     };
@@ -2565,15 +2627,67 @@
       const idObj = readEbmlVint(buf, pos, true); if (!idObj) break;
       const szObj = readEbmlVint(buf, pos + idObj.len, false); if (!szObj) break;
       const ds = pos + idObj.len + szObj.len;
-      if (idObj.val === 0x18538067) { pos = ds; continue; } // Enter Segment
+      if (idObj.val === 0x18538067) { segmentDataStart = ds; pos = ds; continue; }
       if (idObj.val === 0x1f43b675) { firstClusterPos = pos; break; }
       const de = szObj.unknown ? buf.length : ds + szObj.val;
-      if (idObj.val === 0x1549a966) parseInfo(ds, Math.min(buf.length, de));
-      else if (idObj.val === 0x1654ae6b) parseTracks(ds, Math.min(buf.length, de));
+      if (idObj.val === 0x114d9b74) parseSeekHead(ds, Math.min(buf.length, de));
+      else if (idObj.val === 0x1549a966) parseInfo(ds, Math.min(buf.length, de));
+      else if (idObj.val === 0x1654ae6b) {
+        const res = parseTracksSection(buf, ds, Math.min(buf.length, de));
+        audioTracks = res.audioTracks; subTracks = res.subTracks; encodings = res.encodings;
+      }
       if (szObj.unknown) break;
       pos = de;
     }
-    return { audioTracks, subTracks, timestampScale, firstClusterPos };
+    return { audioTracks, subTracks, encodings, timestampScale, firstClusterPos, segmentDataStart, seeks };
+  }
+
+  async function inspectMkvWithSeekHead(readSliceFn, totalSize, headLen = 4 * 1024 * 1024) {
+    const hdr = await readSliceFn(0, headLen);
+    if (!hdr || hdr.length < 16) return null;
+    const meta = parseMkvTracksFromHeader(hdr);
+    if (!meta.audioTracks.length && !meta.subTracks.length && meta.seeks[0x1654ae6b] != null) {
+      const tPos = meta.segmentDataStart + meta.seeks[0x1654ae6b];
+      if (!totalSize || tPos < totalSize) {
+        const tHdr = await readSliceFn(tPos, 1024 * 1024);
+        if (tHdr && tHdr.length > 8) {
+          const idObj = readEbmlVint(tHdr, 0, true);
+          const szObj = idObj ? readEbmlVint(tHdr, idObj.len, false) : null;
+          if (idObj && szObj && idObj.val === 0x1654ae6b) {
+            const ds = idObj.len + szObj.len;
+            const res = parseTracksSection(tHdr, ds, Math.min(tHdr.length, ds + szObj.val));
+            meta.audioTracks = res.audioTracks;
+            meta.subTracks = res.subTracks;
+            meta.encodings = res.encodings;
+          }
+        }
+      }
+    }
+    if (meta.firstClusterPos < 0 && meta.seeks[0x1f43b675] != null) {
+      meta.firstClusterPos = meta.segmentDataStart + meta.seeks[0x1f43b675];
+    }
+    return meta;
+  }
+
+  async function decodeEbmlPayload(bytes, enc) {
+    if (!enc || enc.algo < 0) return bytes;
+    if (enc.algo === 3 && enc.settings) {
+      const out = new Uint8Array(enc.settings.length + bytes.length);
+      out.set(enc.settings, 0);
+      out.set(bytes, enc.settings.length);
+      return out;
+    }
+    if (enc.algo === 0 && typeof DecompressionStream !== "undefined") {
+      try {
+        const ds = new DecompressionStream("deflate");
+        const w = ds.writable.getWriter();
+        w.write(bytes);
+        w.close();
+        const ab = await new Response(ds.readable).arrayBuffer();
+        return new Uint8Array(ab);
+      } catch {}
+    }
+    return bytes;
   }
 
   function cleanSubtitleLine(raw, codec) {
@@ -2595,17 +2709,20 @@
     return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}.${String(r).padStart(3,"0")}`;
   }
 
-  async function extractMkvSubtitles(file, meta) {
+  async function extractMkvSubtitles(file, meta, targetTrackNums = null) {
     if (!file || !meta || meta.firstClusterPos < 0) return {};
-    const textTracks = meta.subTracks.filter((t) => t.isText);
-    if (!textTracks.length) return {};
+    const tracksToScan = meta.subTracks.filter((t) =>
+      (t.kind === "text" || t.kind === "pgs") && (!targetTrackNums || targetTrackNums.has(t.trackNum))
+    );
+    if (!tracksToScan.length) return {};
 
     state.mkvExtracting = true;
     $("btnExtractSubs").disabled = true;
+    $("btnExtractSubs").style.display = "inline-flex";
     $("btnExtractSubs").textContent = "⏳ Extracting MKV Subs...";
 
-    const trackMap = new Map(textTracks.map((t) => [t.trackNum, { track: t, cues: [] }]));
-    const WIN_SIZE = 4 * 1024 * 1024;
+    const trackMap = new Map(tracksToScan.map((t) => [t.trackNum, { track: t, enc: (meta.encodings || {})[t.trackNum] || null, cues: [] }]));
+    const WIN_SIZE = 8 * 1024 * 1024;
     let winStart = -1, winBuf = new Uint8Array(0);
 
     const ensureWin = async (offset, needBytes) => {
@@ -2632,41 +2749,42 @@
       const ds = pos + idObj.len + szObj.len;
 
       const pct = Math.floor((pos / file.size) * 100);
-      if (pct >= lastPct + 10) {
+      if (pct >= lastPct + 8) {
         lastPct = pct;
         $("btnExtractSubs").textContent = `⏳ Extracting ${pct}%`;
       }
 
-      if (idObj.val === 0x1f43b675) { // Cluster
+      if (idObj.val === 0x1f43b675 || szObj.unknown) {
         pos = ds;
         continue;
       }
-      if (szObj.unknown) break;
       const size = szObj.val;
 
-      if (idObj.val === 0xe7) { // Cluster Timestamp
+      if (idObj.val === 0xe7) {
         const r2 = await ensureWin(ds, size);
         if (r2 !== null) clusterTsMs = readEbmlUint(winBuf, r2, size) * msScale;
-      } else if (idObj.val === 0xa3) { // SimpleBlock
+      } else if (idObj.val === 0xa3) {
         const r2 = await ensureWin(ds, Math.min(size, 12));
         if (r2 !== null) {
           const tv = readEbmlVint(winBuf, r2, false);
           if (tv && trackMap.has(tv.val)) {
             const rFull = await ensureWin(ds, size);
             if (rFull !== null && size > tv.len + 3) {
-              const dv = new DataView(winBuf.buffer, winBuf.byteOffset + rFull, size);
-              const relTs = dv.getInt16(tv.len, false) * msScale;
-              const raw = decUtf8(winBuf.subarray(rFull + tv.len + 3, rFull + size));
               const item = trackMap.get(tv.val);
-              const clean = cleanSubtitleLine(raw, item.track.codec);
-              if (clean) {
-                const startMs = clusterTsMs + relTs;
-                item.cues.push({ startMs, endMs: startMs + 3500, text: clean });
+              const dv = new DataView(winBuf.buffer, winBuf.byteOffset + rFull, size);
+              const startMs = clusterTsMs + dv.getInt16(tv.len, false) * msScale;
+              const rawBytes = winBuf.slice(rFull + tv.len + 3, rFull + size);
+              const payBytes = item.enc ? await decodeEbmlPayload(rawBytes, item.enc) : rawBytes;
+              if (item.track.kind === "pgs") {
+                item.cues.push({ startMs, pay: payBytes });
+              } else {
+                const clean = cleanSubtitleLine(decUtf8(payBytes), item.track.codec);
+                if (clean) item.cues.push({ startMs, endMs: startMs + 3500, text: clean });
               }
             }
           }
         }
-      } else if (idObj.val === 0xa0) { // BlockGroup
+      } else if (idObj.val === 0xa0) {
         const rPeek = await ensureWin(ds, Math.min(size, 64));
         let maybeSub = false;
         if (rPeek !== null) {
@@ -2687,7 +2805,7 @@
           const rFull = await ensureWin(ds, size);
           if (rFull !== null) {
             let gp = rFull, gend = Math.min(winBuf.length, rFull + size);
-            let matchedItem = null, startMs = 0, durMs = 3500, text = "";
+            let matchedItem = null, startMs = 0, durMs = 3500, rawBytes = null;
             while (gp < gend) {
               const gid = readEbmlVint(winBuf, gp, true); if (!gid) break;
               const gsz = readEbmlVint(winBuf, gp + gid.len, false); if (!gsz) break;
@@ -2699,14 +2817,22 @@
                   matchedItem = trackMap.get(tv.val);
                   const dv = new DataView(winBuf.buffer, winBuf.byteOffset + gds, gde - gds);
                   startMs = clusterTsMs + dv.getInt16(tv.len, false) * msScale;
-                  text = cleanSubtitleLine(decUtf8(winBuf.subarray(gds + tv.len + 3, gde)), matchedItem.track.codec);
+                  rawBytes = winBuf.slice(gds + tv.len + 3, gde);
                 }
               } else if (gid.val === 0x9b) {
                 durMs = readEbmlUint(winBuf, gds, gde - gds) * msScale;
               }
               gp = gde;
             }
-            if (matchedItem && text) matchedItem.cues.push({ startMs, endMs: startMs + Math.max(500, durMs), text });
+            if (matchedItem && rawBytes) {
+              const payBytes = matchedItem.enc ? await decodeEbmlPayload(rawBytes, matchedItem.enc) : rawBytes;
+              if (matchedItem.track.kind === "pgs") {
+                matchedItem.cues.push({ startMs, pay: payBytes });
+              } else {
+                const text = cleanSubtitleLine(decUtf8(payBytes), matchedItem.track.codec);
+                if (text) matchedItem.cues.push({ startMs, endMs: startMs + Math.max(500, durMs), text });
+              }
+            }
           }
         }
       }
@@ -2717,17 +2843,226 @@
     for (const [tNum, item] of trackMap.entries()) {
       if (!item.cues.length) continue;
       item.cues.sort((a, b) => a.startMs - b.startMs);
-      const lines = ["WEBVTT\n"];
-      for (const c of item.cues) {
-        lines.push(`${fmtVttTs(c.startMs)} --> ${fmtVttTs(c.endMs)}\n${c.text}\n`);
+      if (item.track.kind === "pgs") {
+        results[tNum] = { kind: "pgs", pgsCues: item.cues };
+      } else {
+        const lines = ["WEBVTT\n"];
+        for (const c of item.cues) {
+          lines.push(`${fmtVttTs(c.startMs)} --> ${fmtVttTs(c.endMs)}\n${c.text}\n`);
+        }
+        results[tNum] = { kind: "text", text: lines.join("\n") };
       }
-      results[tNum] = lines.join("\n");
     }
 
     state.mkvExtracting = false;
     $("btnExtractSubs").disabled = false;
+    $("btnExtractSubs").textContent = "💬 Re-extract MKV Subs";
     $("btnExtractSubs").style.display = "none";
     return results;
+  }
+
+  /* =========================================================================
+   * BLURAY PGS (S_HDMV/PGS) CANVAS DECODER & RENDERER
+   * ========================================================================= */
+  function parseCrpgBytes(ab) {
+    const u8 = new Uint8Array(ab);
+    if (u8.length < 4 || u8[0] !== 67 || u8[1] !== 82 || u8[2] !== 80 || u8[3] !== 71) return [];
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const cues = [];
+    let p = 4;
+    while (p + 12 <= u8.length) {
+      const startMs = dv.getFloat64(p, true);
+      const len = dv.getUint32(p + 8, true);
+      p += 12;
+      if (p + len > u8.length) break;
+      cues.push({ startMs, pay: u8.subarray(p, p + len) });
+      p += len;
+    }
+    return cues;
+  }
+
+  const pgsCtxState = {
+    palettes: new Map(),
+    objects: new Map(),
+    frags: new Map(),
+    w: 1920,
+    h: 1080,
+    drawList: [],
+    palId: 0,
+  };
+
+  function clearPgsCanvas() {
+    const cvs = $("pgsCanvas");
+    if (cvs && cvs.width && cvs.height) {
+      const ctx = cvs.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, cvs.width, cvs.height);
+    }
+    state.pgsLastIdx = -1;
+    pgsCtxState.palettes.clear();
+    pgsCtxState.objects.clear();
+    pgsCtxState.frags.clear();
+    pgsCtxState.drawList = [];
+  }
+
+  function decodePgsRle(rle, w, h, pal) {
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    let i = 0, row = 0, col = 0;
+    const put = (colId, count) => {
+      const off = colId * 4;
+      const r = pal[off], g = pal[off + 1], b = pal[off + 2], a = pal[off + 3];
+      for (let k = 0; k < count && col < w; k++, col++) {
+        const dst = (row * w + col) * 4;
+        rgba[dst] = r; rgba[dst + 1] = g; rgba[dst + 2] = b; rgba[dst + 3] = a;
+      }
+    };
+    while (i < rle.length && row < h) {
+      const byte = rle[i++];
+      if (byte !== 0) {
+        put(byte, 1);
+      } else {
+        const fl = rle[i++] || 0;
+        if (fl === 0) {
+          row++; col = 0;
+        } else {
+          const typ = fl >> 6;
+          const run = (typ === 0 || typ === 2) ? (fl & 0x3f) : (((fl & 0x3f) << 8) | (rle[i++] || 0));
+          const cid = (typ === 0 || typ === 1) ? 0 : (rle[i++] || 0);
+          put(cid, run);
+        }
+      }
+    }
+    return new ImageData(rgba, w, h);
+  }
+
+  function applyPgsPacket(pay) {
+    let q = 0;
+    while (q + 3 <= pay.length) {
+      const st = pay[q];
+      const sl = (pay[q + 1] << 8) | pay[q + 2];
+      q += 3;
+      if (q + sl > pay.length) break;
+      const sd = pay.subarray(q, q + sl);
+      q += sl;
+      if (st === 0x16 && sd.length >= 11) {
+        pgsCtxState.w = (sd[0] << 8) | sd[1] || 1920;
+        pgsCtxState.h = (sd[2] << 8) | sd[3] || 1080;
+        if (sd[7] === 0x80) {
+          pgsCtxState.palettes.clear();
+          pgsCtxState.objects.clear();
+          pgsCtxState.frags.clear();
+        }
+        pgsCtxState.palId = sd[9];
+        const nobj = sd[10];
+        const objs = [];
+        let off = 11;
+        for (let k = 0; k < nobj && off + 8 <= sd.length; k++) {
+          const id = (sd[off] << 8) | sd[off + 1];
+          const cropped = (sd[off + 3] & 0x40) !== 0;
+          const x = (sd[off + 4] << 8) | sd[off + 5];
+          const y = (sd[off + 6] << 8) | sd[off + 7];
+          off += cropped ? 16 : 8;
+          objs.push({ id, x, y });
+        }
+        pgsCtxState.drawList = objs;
+      } else if (st === 0x14 && sd.length >= 2) {
+        const palId = sd[0];
+        let lut = pgsCtxState.palettes.get(palId);
+        if (!lut) { lut = new Uint8ClampedArray(256 * 4); pgsCtxState.palettes.set(palId, lut); }
+        for (let p = 2; p + 4 < sd.length; p += 5) {
+          const eid = sd[p], Y = sd[p + 1], Cr = sd[p + 2], Cb = sd[p + 3], A = sd[p + 4];
+          const C = Y - 16, D = Cb - 128, E = Cr - 128;
+          const o = eid * 4;
+          lut[o]     = Math.max(0, Math.min(255, (298 * C + 459 * E + 128) >> 8));
+          lut[o + 1] = Math.max(0, Math.min(255, (298 * C - 55 * D - 136 * E + 128) >> 8));
+          lut[o + 2] = Math.max(0, Math.min(255, (298 * C + 541 * D + 128) >> 8));
+          lut[o + 3] = A;
+        }
+      } else if (st === 0x15 && sd.length >= 4) {
+        const objId = (sd[0] << 8) | sd[1];
+        const seq = sd[3];
+        if (seq & 0x80) {
+          if (sd.length < 11) continue;
+          const ow = (sd[7] << 8) | sd[8], oh = (sd[9] << 8) | sd[10];
+          const chunk = sd.subarray(11);
+          if (seq & 0x40) {
+            pgsCtxState.objects.set(objId, { w: ow, h: oh, rle: chunk });
+          } else {
+            pgsCtxState.frags.set(objId, { w: ow, h: oh, chunks: [chunk] });
+          }
+        } else {
+          const frag = pgsCtxState.frags.get(objId);
+          if (frag) {
+            frag.chunks.push(sd.subarray(4));
+            if (seq & 0x40) {
+              const tot = frag.chunks.reduce((s, c) => s + c.length, 0);
+              const joined = new Uint8Array(tot);
+              let off = 0;
+              frag.chunks.forEach((c) => { joined.set(c, off); off += c.length; });
+              pgsCtxState.objects.set(objId, { w: frag.w, h: frag.h, rle: joined });
+              pgsCtxState.frags.delete(objId);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function updatePgsOverlay(force = false) {
+    const cvs = $("pgsCanvas");
+    if (!cvs) return;
+    if (state.selectedSubIdx < 0 || !state.pgsCues.length) {
+      if (state.pgsLastIdx >= 0) clearPgsCanvas();
+      return;
+    }
+    const nowMs = (video.currentTime || 0) * 1000;
+    const cues = state.pgsCues;
+    let lo = 0, hi = cues.length - 1, targetIdx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cues[mid].startMs <= nowMs) { targetIdx = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (targetIdx === state.pgsLastIdx && !force) return;
+    if (targetIdx < 0) {
+      const ctx = cvs.getContext("2d");
+      if (ctx && cvs.width && cvs.height) ctx.clearRect(0, 0, cvs.width, cvs.height);
+      state.pgsLastIdx = -1;
+      return;
+    }
+    if (targetIdx === state.pgsLastIdx + 1) {
+      applyPgsPacket(cues[targetIdx].pay);
+    } else {
+      let start = targetIdx;
+      while (start > 0) {
+        const pay = cues[start].pay;
+        if (pay.length >= 11 && pay[0] === 0x16 && (pay[10] === 0x80 || pay[10] === 0x40)) break;
+        start--;
+      }
+      for (let i = start; i <= targetIdx; i++) applyPgsPacket(cues[i].pay);
+    }
+    state.pgsLastIdx = targetIdx;
+
+    if (cvs.width !== pgsCtxState.w || cvs.height !== pgsCtxState.h) {
+      cvs.width = pgsCtxState.w;
+      cvs.height = pgsCtxState.h;
+    }
+    const ctx = cvs.getContext("2d");
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+    const pal = pgsCtxState.palettes.get(pgsCtxState.palId);
+    if (!pal || !pgsCtxState.drawList.length) return;
+    const bottomPad = document.fullscreenElement === playerShell
+      ? Math.round(pgsCtxState.h * 0.115)
+      : Math.round(pgsCtxState.h * 0.085);
+    for (const item of pgsCtxState.drawList) {
+      const obj = pgsCtxState.objects.get(item.id);
+      if (!obj || !obj.w || !obj.h) continue;
+      const img = decodePgsRle(obj.rle, obj.w, obj.h, pal);
+      let drawY = item.y;
+      if (drawY + obj.h > pgsCtxState.h - bottomPad) {
+        drawY = Math.max(0, pgsCtxState.h - bottomPad - obj.h);
+      }
+      ctx.putImageData(img, item.x, drawY);
+    }
   }
 
   function refreshTrackSelectors() {
@@ -2758,21 +3093,34 @@
     state.subOptions.forEach((s, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      opt.textContent = s.text ? s.label : `${s.label} (needs extract)`;
+      const ready = Boolean(s.text || (s.pgsCues && s.pgsCues.length));
+      if (s.kind === "other") opt.textContent = `${s.label} (use VLC)`;
+      else if (s.loading) opt.textContent = `${s.label} (loading...)`;
+      else opt.textContent = ready ? s.label : `${s.label} (click to load)`;
       selS.appendChild(opt);
     });
     selS.value = String(state.selectedSubIdx);
     if (!hasSubs) selS.value = "-1";
   }
 
-  function addOrUpdateSubOption({ label, lang = "", text, trackNum = null, select = true, broadcast = true }) {
+  function clearSubRenderers() {
+    Array.from(video.textTracks || []).forEach((t) => { t.mode = "disabled"; });
+    Array.from(video.querySelectorAll("track")).forEach((t) => t.remove());
+    if ($("subOverlay")) $("subOverlay").innerHTML = "";
+    state.pgsCues = [];
+    clearPgsCanvas();
+  }
+
+  function addOrUpdateSubOption({ label, lang = "", text = "", pgsCues = null, kind = "text", trackNum = null, streamBase = "", select = true, broadcast = true }) {
     let idx = trackNum != null
       ? state.subOptions.findIndex((s) => s.trackNum === trackNum)
       : state.subOptions.findIndex((s) => s.label === label);
     if (idx >= 0) {
-      state.subOptions[idx].text = text;
+      if (text) state.subOptions[idx].text = text;
+      if (pgsCues) state.subOptions[idx].pgsCues = pgsCues;
+      if (streamBase) state.subOptions[idx].streamBase = streamBase;
     } else {
-      state.subOptions.push({ index: state.subOptions.length, label, lang, text, trackNum });
+      state.subOptions.push({ index: state.subOptions.length, label, lang, text, pgsCues, kind, trackNum, streamBase });
       idx = state.subOptions.length - 1;
     }
     if (select) applyLocalSubIndex(idx, broadcast);
@@ -2796,11 +3144,36 @@
     }
   }
 
+  async function fetchStreamSubTrack(idx, broadcast = true) {
+    const sub = state.subOptions[idx];
+    if (!sub || !sub.streamBase || sub.trackNum == null || sub.loading) return;
+    sub.loading = true;
+    refreshTrackSelectors();
+    showToast(`⏳ Loading "${sub.label}" from host...`);
+    try {
+      const resp = await fetch(`${sub.streamBase}/mkv_sub/${sub.trackNum}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (sub.kind === "pgs") {
+        const ab = await resp.arrayBuffer();
+        sub.pgsCues = parseCrpgBytes(ab);
+        if (!sub.pgsCues.length) throw new Error("Empty PGS track");
+      } else {
+        sub.text = await resp.text();
+      }
+      sub.loading = false;
+      applyLocalSubIndex(idx, broadcast);
+    } catch {
+      sub.loading = false;
+      state.selectedSubIdx = -1;
+      refreshTrackSelectors();
+      showToast(`Couldn't load embedded sub (if third-party URL, pick a .srt file or host with CineRoom-Host.exe)`);
+    }
+  }
+
   function applyLocalSubIndex(idx, broadcast = true) {
     state.selectedSubIdx = idx;
     if (idx < 0 || !state.subOptions[idx]) {
-      Array.from(video.textTracks || []).forEach((t) => { t.mode = "disabled"; });
-      if ($("subOverlay")) $("subOverlay").innerHTML = "";
+      clearSubRenderers();
       refreshTrackSelectors();
       if (broadcast && state.connected && $("chkSyncTracks").checked) {
         sendEvent("track_change", { kind: "subtitle", index: -1, label: "Off", lang: "", disabled: true });
@@ -2808,15 +3181,37 @@
       return;
     }
     const sub = state.subOptions[idx];
-    if (!sub.text) {
-      showToast("Extracting MKV subtitles first...");
-      runMkvSubtitleExtract(true);
+    if (sub.kind === "other") {
+      state.selectedSubIdx = -1;
+      refreshTrackSelectors();
+      showToast(`"${sub.label}" uses DVD bitmap subs — open in CineRoom-VLC.exe or add a .srt file.`);
       return;
     }
-    state.loadedSub = { name: sub.label, lang: sub.lang || "", text: sub.text };
-    attachSubtitleText(sub.label, sub.text);
-    if (broadcast && state.connected && $("chkSyncTracks").checked && sub.text.length <= 260000) {
-      sendEvent("sub_share", state.loadedSub);
+    const ready = Boolean(sub.text || (sub.pgsCues && sub.pgsCues.length));
+    if (!ready) {
+      if (sub.streamBase && sub.trackNum != null) {
+        fetchStreamSubTrack(idx, broadcast);
+      } else if (state.localFile && state.mkvMeta) {
+        showToast(`⏳ Extracting "${sub.label}"...`);
+        runMkvSubtitleExtract(true, sub.trackNum, broadcast);
+      } else {
+        showToast("Subtitle isn't downloadable from this stream URL — add a .srt file instead.");
+      }
+      return;
+    }
+
+    clearSubRenderers();
+    if (sub.kind === "pgs" && sub.pgsCues && sub.pgsCues.length) {
+      state.pgsCues = sub.pgsCues;
+      state.loadedSub = null;
+      updatePgsOverlay(true);
+      showToast(`💬 BluRay PGS Subtitles: ${sub.label}`);
+    } else if (sub.text) {
+      state.loadedSub = { name: sub.label, lang: sub.lang || "", text: sub.text };
+      attachSubtitleText(sub.label, sub.text);
+      if (broadcast && state.connected && $("chkSyncTracks").checked && sub.text.length <= 260000) {
+        sendEvent("sub_share", state.loadedSub);
+      }
     }
     refreshTrackSelectors();
     if (broadcast && state.connected && $("chkSyncTracks").checked) {
@@ -2857,21 +3252,52 @@
     }
   }
 
-  async function runMkvSubtitleExtract(autoSelectFirst = false) {
+  function pickPreferredSubIdx(subList) {
+    const isEng = (s) => (s.lang || "").startsWith("en") || /\benglish\b/i.test(s.label || "");
+    const textIdx = subList.findIndex((s) => s.kind === "text" && isEng(s));
+    if (textIdx >= 0) return textIdx;
+    const anyText = subList.findIndex((s) => s.kind === "text");
+    if (anyText >= 0) return anyText;
+    const pgsEng = subList.findIndex((s) => s.kind === "pgs" && isEng(s));
+    if (pgsEng >= 0) return pgsEng;
+    return subList.findIndex((s) => s.kind === "pgs");
+  }
+
+  async function runMkvSubtitleExtract(autoSelect = false, onlyTrackNum = null, broadcastAfter = false) {
     if (!state.localFile || !state.mkvMeta || state.mkvExtracting) return;
-    const extracted = await extractMkvSubtitles(state.localFile, state.mkvMeta);
-    let firstIdx = -1;
-    for (const t of state.mkvMeta.subTracks) {
-      if (extracted[t.trackNum]) {
-        addOrUpdateSubOption({ label: t.label, lang: t.lang, text: extracted[t.trackNum], trackNum: t.trackNum, select: false, broadcast: false });
-        if (firstIdx < 0) firstIdx = state.subOptions.findIndex((s) => s.trackNum === t.trackNum);
+    let targetSet = null;
+    if (onlyTrackNum != null) {
+      targetSet = new Set([onlyTrackNum]);
+    } else {
+      const textNums = state.mkvMeta.subTracks.filter((t) => t.kind === "text").map((t) => t.trackNum);
+      if (textNums.length) {
+        targetSet = new Set(textNums);
+      } else {
+        const prefIdx = pickPreferredSubIdx(state.mkvMeta.subTracks);
+        if (prefIdx >= 0) targetSet = new Set([state.mkvMeta.subTracks[prefIdx].trackNum]);
       }
     }
-    if (firstIdx >= 0) {
-      showToast("💬 MKV subtitles ready! Pick from 💬 Subs dropdown.");
-      if (autoSelectFirst || state.selectedSubIdx < 0) applyLocalSubIndex(firstIdx, false);
+    if (!targetSet || !targetSet.size) return;
+
+    const extracted = await extractMkvSubtitles(state.localFile, state.mkvMeta, targetSet);
+    let pickIdx = -1;
+    for (const t of state.mkvMeta.subTracks) {
+      const res = extracted[t.trackNum];
+      if (!res) continue;
+      addOrUpdateSubOption({
+        label: t.label, lang: t.lang, kind: res.kind,
+        text: res.text || "", pgsCues: res.pgsCues || null,
+        trackNum: t.trackNum, select: false, broadcast: false,
+      });
+      if (pickIdx < 0 && (onlyTrackNum == null || t.trackNum === onlyTrackNum)) {
+        pickIdx = state.subOptions.findIndex((s) => s.trackNum === t.trackNum);
+      }
+    }
+    if (pickIdx >= 0) {
+      showToast("💬 MKV subtitles ready!");
+      if (autoSelect || state.selectedSubIdx < 0) applyLocalSubIndex(pickIdx, broadcastAfter);
     } else {
-      showToast("No text subtitles found (image PGS/VobSub subs aren't supported in browsers — use VLC).");
+      showToast("No renderable cues found in that MKV track.");
     }
   }
 
@@ -2881,6 +3307,7 @@
     state.selectedAudioIdx = 0;
     state.selectedSubIdx = -1;
     state.mkvMeta = null;
+    clearSubRenderers();
     $("btnExtractSubs").style.display = "none";
 
     if (!file || !file.name.toLowerCase().endsWith(".mkv")) {
@@ -2888,22 +3315,76 @@
       return;
     }
     try {
-      const hdr = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
-      const meta = parseMkvTracksFromHeader(hdr);
+      const meta = await inspectMkvWithSeekHead(
+        async (off, len) => new Uint8Array(await file.slice(off, Math.min(file.size, off + len)).arrayBuffer()),
+        file.size,
+        4 * 1024 * 1024
+      );
+      if (!meta) { refreshTrackSelectors(); return; }
       state.mkvMeta = meta;
       state.audioOptions = meta.audioTracks;
-      state.subOptions = meta.subTracks.filter((t) => t.isText).map((t) => ({
-        index: t.index, label: t.label, lang: t.lang, text: "", trackNum: t.trackNum,
+      state.subOptions = meta.subTracks.map((t) => ({
+        index: t.index, label: t.label, lang: t.lang, kind: t.kind,
+        text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
       }));
       refreshTrackSelectors();
 
-      const hasTextSubs = state.subOptions.length > 0;
-      if (hasTextSubs && meta.firstClusterPos >= 0) {
+      const hasRenderable = state.subOptions.some((s) => s.kind === "text" || s.kind === "pgs");
+      if (hasRenderable && meta.firstClusterPos >= 0) {
         $("btnExtractSubs").style.display = "inline-flex";
         runMkvSubtitleExtract(true);
       }
     } catch {
       refreshTrackSelectors();
+    }
+  }
+
+  async function inspectStreamMkvTracks(streamUrl, isMkvName) {
+    const slashIdx = streamUrl.lastIndexOf("/");
+    const baseDir = slashIdx > 8 ? streamUrl.slice(0, slashIdx) : "";
+    const subUrl = baseDir ? `${baseDir}/sub.vtt` : "";
+    const tracksUrl = baseDir ? `${baseDir}/mkv_tracks.json` : "";
+
+    const [subRes, tracksRes] = await Promise.allSettled([
+      subUrl ? fetch(subUrl).then((r) => (r.ok ? r.text() : null)).catch(() => null) : Promise.resolve(null),
+      tracksUrl ? fetch(tracksUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
+    ]);
+
+    if (state.activeStreamUrl !== streamUrl) return;
+    const hostVtt = subRes.status === "fulfilled" && subRes.value && subRes.value.startsWith("WEBVTT") ? subRes.value : "";
+    let tracksMeta = tracksRes.status === "fulfilled" ? tracksRes.value : null;
+
+    if ((!tracksMeta || (!tracksMeta.audioTracks?.length && !tracksMeta.subTracks?.length)) && isMkvName) {
+      try {
+        tracksMeta = await inspectMkvWithSeekHead(async (off, len) => {
+          const end = off + Math.min(len, 1024 * 1024) - 1;
+          const r = await fetch(streamUrl, { headers: { Range: `bytes=${off}-${end}` } });
+          if (!r.ok) return null;
+          return new Uint8Array(await r.arrayBuffer());
+        }, 0, 512 * 1024);
+      } catch {}
+    }
+
+    if (state.activeStreamUrl !== streamUrl) return;
+    if (tracksMeta) {
+      state.audioOptions = tracksMeta.audioTracks || [];
+      const streamBaseForSubs = tracksRes.status === "fulfilled" && tracksRes.value ? baseDir : "";
+      for (const t of (tracksMeta.subTracks || [])) {
+        addOrUpdateSubOption({
+          label: t.label, lang: t.lang || "", kind: t.kind || classifySubCodec(t.codec || ""),
+          trackNum: t.trackNum, streamBase: streamBaseForSubs, select: false, broadcast: false,
+        });
+      }
+      refreshTrackSelectors();
+    }
+
+    if (hostVtt) {
+      addOrUpdateSubOption({ label: "Host Subtitles", lang: "", kind: "text", text: hostVtt, select: true, broadcast: false });
+    } else if (tracksMeta && (tracksMeta.subTracks || []).length && tracksRes.status === "fulfilled" && tracksRes.value) {
+      const prefIdx = pickPreferredSubIdx(state.subOptions);
+      if (prefIdx >= 0 && state.selectedSubIdx < 0) {
+        applyLocalSubIndex(prefIdx, false);
+      }
     }
   }
 
@@ -2917,6 +3398,13 @@
     stopViewerStream(false);
     state.activeStreamUrl = "";
     state.activeStreamName = "";
+    state.audioOptions = [];
+    state.subOptions = [];
+    state.selectedAudioIdx = 0;
+    state.selectedSubIdx = -1;
+    state.mkvMeta = null;
+    clearSubRenderers();
+    $("btnExtractSubs").style.display = "none";
     video.removeAttribute("crossOrigin");
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
 
@@ -2947,18 +3435,10 @@
     addChat("sys", "", `🌐 Loaded Direct Stream: ${derivedName}`);
     refreshTrackSelectors();
 
-    // Auto-fetch optional subtitle hosted alongside the stream URL (sub.vtt)
-    const slashIdx = clean.lastIndexOf("/");
-    if (slashIdx > 8) {
-      const subUrl = clean.slice(0, slashIdx + 1) + "sub.vtt";
-      fetch(subUrl).then((r) => (r.ok ? r.text() : null)).then((txt) => {
-        if (txt && txt.startsWith("WEBVTT")) {
-          addOrUpdateSubOption({ label: "Host Subtitles", lang: "", text: txt, select: true, broadcast: false });
-        }
-      }).catch(() => {});
-    }
+    const isMkvName = derivedName.toLowerCase().endsWith(".mkv");
+    inspectStreamMkvTracks(clean, isMkvName);
 
-    if (derivedName.toLowerCase().endsWith(".mkv")) {
+    if (isMkvName) {
       warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original MKV quality. If a browser has no sound on Dolby AC3/DTS audio, Windows users can also open the URL in VLC or use MP4.`;
       warnBanner.classList.add("show");
     } else warnBanner.classList.remove("show");
@@ -2979,6 +3459,7 @@
     stopViewerStream(false);
     state.activeStreamUrl = "";
     state.activeStreamName = "";
+    clearSubRenderers();
     video.removeAttribute("crossOrigin");
     if (state.movieUrl && state.movieUrl.startsWith("blob:")) URL.revokeObjectURL(state.movieUrl);
     state.localFile = file;
@@ -3425,10 +3906,13 @@
   };
   playerShell.addEventListener("mousemove", wakeFsHud);
   playerShell.addEventListener("touchstart", wakeFsHud, { passive: true });
+  video.addEventListener("timeupdate", () => updatePgsOverlay(false));
+  video.addEventListener("seeked", () => updatePgsOverlay(true));
   document.addEventListener("fullscreenchange", () => {
     const isCinemaFs = document.fullscreenElement === playerShell;
     $("btnFullscreen").textContent = isCinemaFs ? "⛶ Exit Fullscreen" : "⛶ Fullscreen";
     if (isCinemaFs) wakeFsHud();
+    if (state.pgsCues.length) updatePgsOverlay(true);
   });
 
   document.addEventListener("keydown", (e) => {
