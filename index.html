@@ -124,6 +124,12 @@
   }
 
   video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+  .yt-wrap {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    background: #000; display: none; z-index: 2;
+  }
+  .yt-wrap.active { display: block; }
+  .yt-wrap iframe { width: 100%; height: 100%; border: 0; display: block; }
   .pgs-canvas {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; pointer-events: none; z-index: 6;
@@ -489,6 +495,7 @@
     <section class="stage-col">
       <div id="playerShell" class="player-shell">
         <video id="video" controls playsinline preload="metadata" controlsList="nofullscreen"></video>
+        <div id="ytWrap" class="yt-wrap"><div id="ytPlayerMount"></div></div>
         <audio id="altAudio" preload="auto" style="display:none;"></audio>
         <canvas id="pgsCanvas" class="pgs-canvas"></canvas>
         <div id="subOverlay" class="sub-overlay"></div>
@@ -499,6 +506,7 @@
           <p>Both have the file? Pick it locally for zero data use. Only <b>one</b> person has it? Host can click <b>📡 Host Stream</b> so friends stream original quality straight in RAM (zero download)!</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
             <button id="btnPickBig" class="btn btn-primary">📂 Choose Movie File</button>
+            <button id="btnYtBig" class="btn btn-violet" type="button">▶️ YouTube Video</button>
             <button id="btnSubBig" class="btn">💬 +Subtitles (.srt)</button>
           </div>
         </div>
@@ -568,6 +576,15 @@
         </div>
       </div>
 
+      <!-- YouTube Watch-Together URL Bar -->
+      <div id="ytBar" class="p2p-banner" style="border-color: rgba(239,68,68,0.5);">
+        <input id="inpYtUrl" class="input" style="flex:1; min-width:200px;" placeholder="Paste any YouTube link (youtube.com/watch?v=..., youtu.be/..., shorts, live)" />
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button id="btnLoadYt" class="btn btn-sm btn-primary">▶️ Load for Everyone</button>
+          <button id="btnClearYt" class="btn btn-sm">✖</button>
+        </div>
+      </div>
+
       <div id="warnBanner" class="warn-banner"></div>
 
       <div id="tracksBar" class="tracks-bar">
@@ -590,6 +607,7 @@
         <div class="ctrl-group">
           <button id="btnPick" class="btn btn-primary btn-sm">📂 Movie</button>
           <button id="btnStreamUrlToggle" class="btn btn-violet btn-sm" title="Paste a Cloudflare stream URL from CineRoom-Host.exe (works through any router/CGNAT!)">🌐 Stream URL</button>
+          <button id="btnYtToggle" class="btn btn-sm" style="border-color:rgba(239,68,68,0.45);" title="Paste a YouTube link to watch in sync">▶️ YouTube</button>
           <button id="btnHostStream" class="btn btn-sm" title="Browser-to-browser P2P RAM stream">📡 P2P Host</button>
           <button id="btnSub" class="btn btn-sm">💬 +Sub</button>
           <button id="btnReady" class="btn btn-sm">✓ Ready</button>
@@ -617,7 +635,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.8.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.9.0</div>
     </section>
 
     <aside class="sidebar">
@@ -735,7 +753,7 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.8.0";
+  const SITE_VERSION = "v2.9.0";
   const verEl = document.getElementById("siteVersion");
   if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
 
@@ -1058,13 +1076,19 @@
     secrets: null,
     brokerLabel: "",
 
-    sourceType: "none", // none | local | p2p_stream | direct_url
+    sourceType: "none", // none | local | p2p_stream | direct_url | youtube
     localFile: null,
     loadedSub: null, // { name, text }
     movieName: "",
     movieUrl: null,
     activeStreamUrl: "",
     activeStreamName: "",
+    ytVideoId: "",
+    ytTitle: "",
+    ytPlayer: null,
+    ytReady: false,
+    ytApiPromise: null,
+    ytPendingSync: null,
     subUrl: null,
     audioOptions: [], // [{ index, label, lang }]
     subOptions: [],   // [{ index, label, lang, text, pgsCues, kind, trackNum, codec }]
@@ -1266,6 +1290,11 @@
       }
     } catch {}
 
+    if (state.sourceType === "youtube" && state.ytVideoId) {
+      let pct = 0;
+      try { pct = Math.round((state.ytPlayer?.getVideoLoadedFraction?.() || 0) * 100); } catch {}
+      return { source: "youtube", loadedPct: pct, downSpeed: 0, upSpeed: 0, ramMB: 0, bufferSec: 0 };
+    }
     if (state.sourceType === "direct_url" && state.activeStreamUrl) {
       const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
       const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
@@ -1681,6 +1710,7 @@
     const info = hostPeer.hosting;
     state.p2pConnectStatus = "";
     state.streamTransport = "wss_relay";
+    if (typeof stopYouTubeVideo === "function") stopYouTubeVideo();
     state.streamHostId = hostPeer.id;
     state.streamHostName = hostPeer.name;
     state.streamInfo = { ...info };
@@ -1778,6 +1808,7 @@
       clearTimeout(state.p2pDisconnectTimer);
       state.p2pConnectStatus = "";
       state.streamTransport = "webrtc";
+      if (typeof stopYouTubeVideo === "function") stopYouTubeVideo();
       state.sourceType = "p2p_stream";
       state.movieName = info.name;
       const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
@@ -1822,6 +1853,18 @@
     state.streamHostId = "";
     state.streamHostName = "";
     state.streamInfo = null;
+    if (clearVideo && (state.sourceType === "youtube" || state.sourceType === "direct_url")) {
+      if (state.sourceType === "youtube" && typeof stopYouTubeVideo === "function") stopYouTubeVideo();
+      state.activeStreamUrl = "";
+      state.activeStreamName = "";
+      state.sourceType = "none";
+      state.movieUrl = null;
+      state.movieName = "";
+      video.removeAttribute("src");
+      video.load();
+      dropOverlay.classList.remove("hidden");
+      hidePauseBadge();
+    }
     if (clearVideo && state.sourceType === "p2p_stream") {
       state.sourceType = "none";
       state.movieUrl = null;
@@ -1856,17 +1899,21 @@
       return;
     }
 
+    if (state.sourceType === "youtube" && state.ytVideoId) {
+      banner.classList.add("show");
+      txt.textContent = `▶️ YouTube: "${state.ytTitle || state.ytVideoId}" — synced live for everyone`;
+      btnStream.style.display = "none";
+      btnRelay.style.display = "none";
+      btnStop.style.display = "inline-flex";
+      return;
+    }
     if (state.sourceType === "direct_url" && state.activeStreamUrl) {
-      const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
-      const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
-      return {
-        source: "direct_url",
-        loadedPct: pct,
-        downSpeed: 0,
-        upSpeed: 0,
-        ramMB: 0,
-        bufferSec: Number(bufferAhead.toFixed(1)),
-      };
+      banner.classList.add("show");
+      txt.textContent = `🌐 Direct Stream: "${state.activeStreamName || state.movieName}"`;
+      btnStream.style.display = "none";
+      btnRelay.style.display = "none";
+      btnStop.style.display = "inline-flex";
+      return;
     }
     if (state.sourceType === "p2p_stream" && state.streamInfo) {
       const ds = fmtSpeed(calcRateBps(state.streamBytesWindow));
@@ -1968,15 +2015,282 @@
     return state.mqtt.publish(state.secrets.topic, encryptObj(state.secrets, payload));
   }
 
+  function parseYouTubeUrl(input) {
+    const raw = (input || "").trim();
+    if (!raw) return null;
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return { videoId: raw, startSec: 0 };
+    try {
+      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      const u = new URL(normalized);
+      const host = u.hostname.replace(/^www\.|^m\./i, "").toLowerCase();
+      let videoId = "";
+      if (host === "youtu.be") {
+        videoId = u.pathname.split("/").filter(Boolean)[0] || "";
+      } else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+        if (u.pathname === "/watch" || u.pathname === "/") {
+          videoId = u.searchParams.get("v") || "";
+        } else {
+          const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/);
+          if (m) videoId = m[1];
+        }
+      }
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+      let startSec = 0;
+      const tParam = u.searchParams.get("t") || u.searchParams.get("start") || "";
+      if (/^\d+s?$/.test(tParam)) {
+        startSec = parseInt(tParam, 10) || 0;
+      } else if (tParam) {
+        const hms = tParam.match(/(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i);
+        if (hms) startSec = (Number(hms[1] || 0) * 3600) + (Number(hms[2] || 0) * 60) + Number(hms[3] || 0);
+      }
+      return { videoId, startSec };
+    } catch {
+      return null;
+    }
+  }
+
+  function ensureYtApi() {
+    if (window.YT && typeof window.YT.Player === "function") return Promise.resolve(window.YT);
+    if (state.ytApiPromise) return state.ytApiPromise;
+    state.ytApiPromise = new Promise((resolve, reject) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (typeof prev === "function") try { prev(); } catch {}
+        resolve(window.YT);
+      };
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.onerror = () => { state.ytApiPromise = null; reject(new Error("YouTube API load failed")); };
+      document.head.appendChild(tag);
+    });
+    return state.ytApiPromise;
+  }
+
+  function stopYouTubeVideo() {
+    $("ytWrap").classList.remove("active");
+    video.style.display = "";
+    state.ytVideoId = "";
+    state.ytTitle = "";
+    state.ytReady = false;
+    state.ytPendingSync = null;
+    if (state.ytPlayer) {
+      try { state.ytPlayer.stopVideo(); } catch {}
+      try { state.ytPlayer.destroy(); } catch {}
+      state.ytPlayer = null;
+    }
+    const wrap = $("ytWrap");
+    if (wrap && !$("ytPlayerMount")) {
+      const m = document.createElement("div");
+      m.id = "ytPlayerMount";
+      wrap.appendChild(m);
+    }
+  }
+
+  const isYtMode = () => Boolean(state.sourceType === "youtube" && state.ytReady && state.ytPlayer);
+  const mediaHasLoaded = () => Boolean(state.movieUrl && (state.sourceType === "youtube" ? state.ytReady : !Number.isNaN(video.duration)));
+  const mediaGetTime = () => isYtMode() ? Number((state.ytPlayer.getCurrentTime && state.ytPlayer.getCurrentTime()) || 0) : (video.currentTime || 0);
+  const mediaGetDuration = () => isYtMode() ? Number((state.ytPlayer.getDuration && state.ytPlayer.getDuration()) || 0) : (video.duration || 0);
+  const mediaIsPaused = () => isYtMode() ? (!state.ytPlayer.getPlayerState || state.ytPlayer.getPlayerState() !== 1) : video.paused;
+  const mediaGetRate = () => isYtMode() ? Number((state.ytPlayer.getPlaybackRate && state.ytPlayer.getPlaybackRate()) || 1) : (video.playbackRate || 1);
+  const YT_RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  function mediaSetRate(r) {
+    if (isYtMode()) {
+      const nearest = YT_RATES.reduce((a, b) => Math.abs(b - r) < Math.abs(a - r) ? b : a, 1);
+      if (state.ytPlayer.setPlaybackRate) state.ytPlayer.setPlaybackRate(nearest);
+    } else {
+      video.playbackRate = r;
+    }
+  }
+  function mediaSeek(t) {
+    const pos = Math.max(0, t || 0);
+    if (isYtMode()) {
+      if (state.ytPlayer.seekTo) state.ytPlayer.seekTo(pos, true);
+    } else {
+      video.currentTime = pos;
+    }
+  }
+  function mediaPlay() {
+    if (isYtMode()) {
+      if (state.ytPlayer.playVideo) state.ytPlayer.playVideo();
+    } else {
+      video.play().catch(() => showToast("Tap video to allow playback"));
+    }
+  }
+  function mediaPause() {
+    if (isYtMode()) {
+      if (state.ytPlayer.pauseVideo) state.ytPlayer.pauseVideo();
+    } else {
+      video.pause();
+    }
+  }
+
+  async function loadYouTubeVideo(input, { startSec = null, title = "", broadcast = true, autoPlay = false } = {}) {
+    const parsed = parseYouTubeUrl(input);
+    if (!parsed) {
+      showToast("Paste a valid YouTube link (e.g. youtube.com/watch?v=... or youtu.be/...)");
+      return;
+    }
+    const videoId = parsed.videoId;
+    const targetStart = startSec != null ? Math.max(0, startSec) : parsed.startSec;
+
+    if (state.isHosting) stopHostingMovie();
+    stopViewerStream(false);
+    stopWasmAc3();
+    stopAltAudio();
+    destroyHls();
+    clearSubRenderers();
+    state.activeStreamUrl = "";
+    state.activeStreamName = "";
+    state.localFile = null;
+    state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    state.audioOptions = [];
+    state.subOptions = [];
+    state.selectedAudioIdx = 0;
+    state.selectedSubIdx = -1;
+    state.mkvMeta = null;
+    state.mkvReadSlice = null;
+    $("btnCompatMode").style.display = "none";
+    $("btnExtractSubs").style.display = "none";
+
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.style.display = "none";
+
+    if (state.ytPlayer) {
+      try { state.ytPlayer.destroy(); } catch {}
+      state.ytPlayer = null;
+      const wrap = $("ytWrap");
+      if (wrap && !$("ytPlayerMount")) {
+        const m = document.createElement("div");
+        m.id = "ytPlayerMount";
+        wrap.appendChild(m);
+      }
+    }
+
+    state.sourceType = "youtube";
+    state.ytVideoId = videoId;
+    state.ytTitle = title || `YouTube (${videoId})`;
+    state.ytReady = false;
+    state.movieName = state.ytTitle;
+    state.movieUrl = `yt:${videoId}`;
+    state.lastVideoPos = targetStart;
+    $("ytWrap").classList.add("active");
+    dropOverlay.classList.add("hidden");
+    $("ytBar").classList.remove("show");
+    $("urlBar").classList.remove("show");
+    warnBanner.classList.remove("show");
+    refreshTrackSelectors();
+    hidePauseBadge();
+
+    showToast(`▶️ Loading YouTube video...`);
+    addChat("sys", "", `▶️ Loaded YouTube video (${videoId})`);
+    if (broadcast && state.connected) {
+      sendEvent("youtube_video", { videoId, startSec: targetStart, title: state.ytTitle, sent_at: Date.now() / 1000 });
+    }
+
+    try {
+      const YT = await ensureYtApi();
+      if (state.sourceType !== "youtube" || state.ytVideoId !== videoId) return;
+      const pVars = { autoplay: 0, controls: 1, rel: 0, fs: 0, modestbranding: 1, playsinline: 1, enablejsapi: 1 };
+      if (window.location.origin && window.location.origin !== "null" && /^https?:/i.test(window.location.origin)) {
+        pVars.origin = window.location.origin;
+      }
+      if (targetStart > 0) pVars.start = Math.floor(targetStart);
+
+      state.suppressUntil = performance.now() + 2000;
+      state.ytPlayer = new YT.Player("ytPlayerMount", {
+        width: "100%",
+        height: "100%",
+        videoId,
+        playerVars: pVars,
+        events: {
+          onReady: (ev) => {
+            if (state.sourceType !== "youtube" || state.ytVideoId !== videoId) return;
+            state.ytReady = true;
+            try {
+              const vd = ev.target.getVideoData && ev.target.getVideoData();
+              if (vd && vd.title) {
+                state.ytTitle = vd.title;
+                state.movieName = vd.title;
+              }
+            } catch {}
+            state.suppressUntil = performance.now() + 1800;
+            const pending = state.ytPendingSync;
+            state.ytPendingSync = null;
+            if (pending) {
+              ev.target.seekTo(pending.pos, true);
+              if (pending.playing) { hidePauseBadge(); ev.target.playVideo(); }
+              else { ev.target.pauseVideo(); showPauseBadge(pending.peerName || "Friend", pending.pos); }
+            } else if (autoPlay) {
+              ev.target.playVideo();
+            } else {
+              ev.target.cueVideoById({ videoId, startSeconds: targetStart });
+            }
+            if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
+            renderMembers(); updateRadarUI();
+          },
+          onStateChange: (ev) => {
+            if (state.sourceType !== "youtube" || state.ytVideoId !== videoId) return;
+            const st = ev.data;
+            if (st === 1) { // PLAYING
+              clearTimeout(state.bufferWaitTimer);
+              setLocalBuffering(false);
+              hidePauseBadge();
+              try {
+                const vd = ev.target.getVideoData && ev.target.getVideoData();
+                if (vd && vd.title && state.ytTitle !== vd.title) {
+                  state.ytTitle = vd.title;
+                  state.movieName = vd.title;
+                }
+              } catch {}
+              if (!state.connected || performance.now() < state.suppressUntil) return;
+              state.lastActorId = clientId;
+              state.lastVideoPos = mediaGetTime();
+              sendEvent("play", myPlaybackPayload());
+            } else if (st === 2) { // PAUSED
+              clearTimeout(state.bufferWaitTimer);
+              setLocalBuffering(false);
+              if (!state.pausedByBlame && performance.now() >= state.suppressUntil) {
+                showPauseBadge(myName(), mediaGetTime());
+              }
+              if (!state.connected || performance.now() < state.suppressUntil) return;
+              state.lastActorId = clientId;
+              state.lastVideoPos = mediaGetTime();
+              sendEvent("pause", myPlaybackPayload());
+            } else if (st === 3) { // BUFFERING
+              clearTimeout(state.bufferWaitTimer);
+              state.bufferWaitTimer = setTimeout(() => setLocalBuffering(true), 900);
+            } else if (st === 0) { // ENDED
+              clearTimeout(state.bufferWaitTimer);
+              setLocalBuffering(false);
+              if (state.connected && performance.now() >= state.suppressUntil) sendEvent("pause", myPlaybackPayload());
+            }
+          },
+          onError: (ev) => {
+            const code = ev && ev.data;
+            if (code === 101 || code === 150) {
+              showToast("⚠️ Video owner disabled embedded playback on other websites — try another YouTube link.");
+            } else {
+              showToast(`⚠️ YouTube player error (${code || "load failed"}).`);
+            }
+          },
+        },
+      });
+    } catch {
+      showToast("Couldn't load YouTube player API — check your internet connection.");
+    }
+  }
+
   function myPlaybackPayload() {
-    const hasVideo = Boolean(state.movieUrl && !Number.isNaN(video.duration));
+    const hasVideo = mediaHasLoaded();
     const buf = getMyBufferMetrics();
     return {
-      pos: Number((video.currentTime || 0).toFixed(3)),
-      state: !hasVideo ? "idle" : (video.paused ? "paused" : "playing"),
-      rate: Number((video.playbackRate || 1).toFixed(3)),
+      pos: Number((hasVideo ? mediaGetTime() : 0).toFixed(3)),
+      state: !hasVideo ? "idle" : (mediaIsPaused() ? "paused" : "playing"),
+      rate: Number((hasVideo ? mediaGetRate() : 1).toFixed(3)),
       filename: state.movieName || "",
-      length: hasVideo ? Math.round(video.duration || 0) : 0,
+      length: hasVideo ? Math.round(mediaGetDuration() || 0) : 0,
       ready: state.ready,
       buffering: state.localBuffering,
       source: buf.source,
@@ -1993,6 +2307,8 @@
       } : null,
       activeStreamUrl: state.activeStreamUrl || "",
       activeStreamName: state.activeStreamName || "",
+      activeYtId: state.ytVideoId || "",
+      activeYtTitle: state.ytTitle || "",
       sent_at: Date.now() / 1000,
     };
   }
@@ -2236,6 +2552,14 @@
       return;
     }
 
+    if (type === "youtube_video" && msg.videoId) {
+      if (msg.videoId !== state.ytVideoId || state.sourceType !== "youtube") {
+        addChat("sys", "", `▶️ ${peer.name} loaded a YouTube video`);
+        loadYouTubeVideo(msg.videoId, { startSec: Number(msg.startSec || 0), title: msg.title || "", broadcast: false });
+      }
+      return;
+    }
+
     /* Direct WebRTC Signaling */
     if (type === "rtc_offer" && msg.target === clientId) {
       handleHostRtcOffer(msg).catch((err) => addChat("sys", "", `⚠️ Host RTC error: ${err && err.message ? err.message : err}`));
@@ -2309,7 +2633,11 @@
     }
     if (type === "heartbeat") {
       updatePeerFields(peer, msg);
-      if (msg.activeStreamUrl && !state.movieUrl && msg.activeStreamUrl !== state.activeStreamUrl) {
+      if (msg.activeYtId && !state.movieUrl && msg.activeYtId !== state.ytVideoId) {
+        addChat("sys", "", `▶️ Syncing YouTube video from ${peer.name}...`);
+        state.ytPendingSync = { pos: estimateTarget(msg, peer), playing: msg.state === "playing", peerName: peer.name };
+        loadYouTubeVideo(msg.activeYtId, { startSec: estimateTarget(msg, peer), title: msg.activeYtTitle || "", broadcast: false, autoPlay: msg.state === "playing" });
+      } else if (msg.activeStreamUrl && !state.movieUrl && msg.activeStreamUrl !== state.activeStreamUrl) {
         addChat("sys", "", `🌐 Syncing active Direct Stream from ${peer.name}...`);
         loadDirectStreamUrl(msg.activeStreamUrl, { name: msg.activeStreamName || "", broadcast: false });
       }
@@ -2339,10 +2667,10 @@
       $("blameBar").style.width = `${Math.max(10, pct)}%`;
       $("blameOverlay").classList.add("active");
 
-      if (autoPause && state.movieUrl && !video.paused) {
+      if (autoPause && state.movieUrl && !mediaIsPaused()) {
         state.pausedByBlame = true;
         state.suppressUntil = performance.now() + 1200;
-        video.pause();
+        mediaPause();
       }
     } else if (state.blamedPeerId) {
       hideBlamePopup(true);
@@ -2355,7 +2683,7 @@
     if (autoResume && state.pausedByBlame && state.movieUrl) {
       state.pausedByBlame = false;
       state.suppressUntil = performance.now() + 1200;
-      video.play().catch(() => {});
+      mediaPlay();
       showToast("🚀 Everyone is back up to speed — resuming!");
     } else {
       state.pausedByBlame = false;
@@ -2365,24 +2693,32 @@
   function applyRemotePlayback(type, msg, peer) {
     if (!state.movieUrl) return;
     const target = estimateTarget(msg, peer);
+    if (state.sourceType === "youtube" && !state.ytReady) {
+      state.ytPendingSync = {
+        pos: target,
+        playing: type === "play" || (type === "seek" && msg.state === "playing"),
+        peerName: peer.name,
+      };
+      return;
+    }
     state.suppressUntil = performance.now() + 1500;
-    if (Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
+    if (Math.abs(mediaGetRate() - 1) > 0.01) { mediaSetRate(1.0); state.currentRate = 1.0; }
 
     if (type === "pause") {
-      video.pause();
-      if (Math.abs(video.currentTime - target) > 0.6) video.currentTime = target;
+      mediaPause();
+      if (Math.abs(mediaGetTime() - target) > 0.6) mediaSeek(target);
       showPauseBadge(peer.name, target);
       showToast(`⏸ ${peer.name} paused at ${fmtTime(target)}`);
       addChat("sys", "", `⏸️ ${peer.name} paused at ${fmtTime(target)}`);
     } else if (type === "play") {
       hidePauseBadge();
-      if (Math.abs(video.currentTime - target) > 0.8) video.currentTime = target;
-      video.play().catch(() => showToast("Tap video to allow playback"));
+      if (Math.abs(mediaGetTime() - target) > 0.8) mediaSeek(target);
+      mediaPlay();
       showToast(`▶ ${peer.name} played`);
     } else if (type === "seek") {
-      video.currentTime = target;
-      if (msg.state === "playing") { hidePauseBadge(); video.play().catch(() => {}); }
-      else { video.pause(); showPauseBadge(peer.name, target); }
+      mediaSeek(target);
+      if (msg.state === "playing") { hidePauseBadge(); mediaPlay(); }
+      else { mediaPause(); showPauseBadge(peer.name, target); }
       showToast(`⏩ ${peer.name} jumped to ${fmtTime(target)}`);
     }
     state.lastVideoPos = target;
@@ -2397,17 +2733,27 @@
   }
 
   function maybeCorrectDrift(msg, peer) {
-    if (!state.movieUrl || video.paused || peer.state !== "playing" || state.localBuffering) return;
+    if (!mediaHasLoaded() || mediaIsPaused() || peer.state !== "playing" || state.localBuffering) return;
     const leaderId = getLeaderId();
     if (leaderId !== peer.id) {
-      if (leaderId === clientId && Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
+      if (leaderId === clientId && Math.abs(mediaGetRate() - 1) > 0.01) { mediaSetRate(1.0); state.currentRate = 1.0; }
       if (leaderId === clientId) setSyncBadge("Leader • In Sync", "online");
       return;
     }
     if (performance.now() < state.suppressUntil) return;
 
     const target = estimateTarget(msg, peer);
-    const drift = target - video.currentTime;
+    const drift = target - mediaGetTime();
+    if (isYtMode()) {
+      if (Math.abs(drift) <= 1.1) {
+        setSyncBadge("In Sync", "online");
+      } else {
+        state.suppressUntil = performance.now() + 2000;
+        mediaSeek(target); state.lastVideoPos = target;
+        setSyncBadge("Re-syncing...", "waiting");
+      }
+      return;
+    }
     if (Math.abs(drift) <= 0.35) {
       if (Math.abs(video.playbackRate - 1) > 0.01) { video.playbackRate = 1.0; state.currentRate = 1.0; }
       setSyncBadge("In Sync", "online");
@@ -2424,16 +2770,19 @@
 
   function pollLocalVideo() {
     const now = performance.now();
-    if (!state.movieUrl) { state.lastPollMs = now; return; }
+    if (!mediaHasLoaded()) { state.lastPollMs = now; return; }
     const dt = (now - state.lastPollMs) / 1000;
     state.lastPollMs = now;
-    if (now < state.suppressUntil) { state.lastVideoPos = video.currentTime; return; }
-    const expected = video.paused ? 0 : dt * (video.playbackRate || 1);
-    if (Math.abs((video.currentTime - state.lastVideoPos) - expected) > 1.8 && state.connected) {
+    const curPos = mediaGetTime();
+    const paused = mediaIsPaused();
+    const rate = mediaGetRate();
+    if (now < state.suppressUntil) { state.lastVideoPos = curPos; return; }
+    const expected = paused ? 0 : dt * rate;
+    if (Math.abs((curPos - state.lastVideoPos) - expected) > 1.8 && state.connected) {
       state.lastActorId = clientId;
       sendEvent("seek", myPlaybackPayload());
     }
-    state.lastVideoPos = video.currentTime;
+    state.lastVideoPos = curPos;
   }
 
   video.addEventListener("play", () => {
@@ -2480,7 +2829,7 @@
     const ov = $("countdownOverlay"), numEl = $("countdownNum"), subEl = $("countdownSub");
     if (state.movieUrl) {
       state.suppressUntil = performance.now() + (seconds + 1.5) * 1000;
-      video.pause(); video.currentTime = startPos; video.playbackRate = 1.0;
+      mediaPause(); mediaSeek(startPos); mediaSetRate(1.0);
     }
     let left = Math.max(1, Math.round(seconds));
     numEl.textContent = String(left);
@@ -2492,7 +2841,7 @@
       else {
         clearInterval(state.countdownTimer);
         numEl.textContent = "🎬"; subEl.textContent = "Enjoy the movie!";
-        if (state.movieUrl) video.play().catch(() => showToast("Tap play to start!"));
+        if (state.movieUrl) { hidePauseBadge(); mediaPlay(); }
         setTimeout(() => ov.classList.remove("active"), 700);
       }
     }, 1000);
@@ -3193,7 +3542,7 @@
 
     const hasAudio = state.audioOptions.length > 0;
     const hasSubs = state.subOptions.length > 0;
-    bar.classList.toggle("show", Boolean(state.movieUrl));
+    bar.classList.toggle("show", Boolean(state.movieUrl) && state.sourceType !== "youtube");
 
     selA.innerHTML = "";
     if (!hasAudio) {
@@ -4110,12 +4459,17 @@
 
   function loadDirectStreamUrl(url, { name = "", broadcast = true } = {}) {
     const clean = (url || "").trim();
+    if (parseYouTubeUrl(clean)) {
+      loadYouTubeVideo(clean, { broadcast });
+      return;
+    }
     if (!/^https?:\/\//i.test(clean)) {
       showToast("Please paste a valid https:// stream URL from CineRoom-Host.exe");
       return;
     }
     if (state.isHosting) stopHostingMovie();
     stopViewerStream(false);
+    stopYouTubeVideo();
     state.activeStreamUrl = "";
     state.activeStreamName = "";
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
@@ -4183,6 +4537,7 @@
     if (!file) return;
     if (state.isHosting) stopHostingMovie();
     stopViewerStream(false);
+    stopYouTubeVideo();
     state.activeStreamUrl = "";
     state.activeStreamName = "";
     state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
@@ -4312,8 +4667,9 @@
   }
 
   function checkDurationMismatch() {
-    if (!state.movieUrl || !video.duration) return;
-    const myLen = Math.round(video.duration);
+    const dur = mediaGetDuration();
+    if (!state.movieUrl || !dur) return;
+    const myLen = Math.round(dur);
     for (const p of state.peers.values()) {
       if (p.length > 0 && Math.abs(myLen - p.length) > 5) {
         warnBanner.innerHTML = `⚠️ <b>Duration mismatch:</b> Your movie differs from <b>${p.name}</b>'s by ${Math.abs(myLen - p.length)}s. Use <b>Movie Offset</b> if scenes don't match.`;
@@ -4498,9 +4854,25 @@
 
   $("btnHostStream").addEventListener("click", startHostingMovie);
   $("btnStreamUrlToggle").addEventListener("click", () => {
+    $("ytBar").classList.remove("show");
     $("urlBar").classList.toggle("show");
     if ($("urlBar").classList.contains("show")) $("inpStreamUrl").focus();
   });
+  const toggleYtBar = () => {
+    $("urlBar").classList.remove("show");
+    $("ytBar").classList.toggle("show");
+    if ($("ytBar").classList.contains("show")) $("inpYtUrl").focus();
+  };
+  $("btnYtToggle").addEventListener("click", toggleYtBar);
+  $("btnYtBig").addEventListener("click", () => {
+    $("ytBar").classList.add("show");
+    $("inpYtUrl").focus();
+  });
+  $("btnLoadYt").addEventListener("click", () => loadYouTubeVideo($("inpYtUrl").value, { broadcast: true }));
+  $("inpYtUrl").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); loadYouTubeVideo($("inpYtUrl").value, { broadcast: true }); }
+  });
+  $("btnClearYt").addEventListener("click", () => { $("inpYtUrl").value = ""; $("ytBar").classList.remove("show"); });
   $("btnLoadStreamUrl").addEventListener("click", () => loadDirectStreamUrl($("inpStreamUrl").value, { broadcast: true }));
   $("btnClearStreamUrl").addEventListener("click", () => { $("inpStreamUrl").value = ""; $("urlBar").classList.remove("show"); });
   $("btnStopStream").addEventListener("click", () => { stopViewerStream(true); showToast("Disconnected from stream"); });
@@ -4582,13 +4954,13 @@
     renderMembers();
   });
   $("btnCountdown").addEventListener("click", () => {
-    if (!state.movieUrl) { showToast("Pick a movie or stream from host first!"); return; }
-    const pos = video.currentTime || 0;
+    if (!state.movieUrl) { showToast("Pick a movie, YouTube link, or stream first!"); return; }
+    const pos = mediaGetTime();
     if (state.connected) { state.lastActorId = clientId; sendEvent("countdown", { seconds: 3, start_pos: pos, sent_at: Date.now() / 1000 }); }
     runCountdown(3, pos, myName());
   });
   $("btnSyncNow").addEventListener("click", () => {
-    if (!state.movieUrl) { showToast("Pick a movie or stream from host first!"); return; }
+    if (!state.movieUrl) { showToast("Pick a movie, YouTube link, or stream first!"); return; }
     const leaderId = getLeaderId();
     const targetPeer = state.peers.get(leaderId) || state.peers.values().next().value;
     if (!targetPeer || targetPeer.state === "idle") { showToast("No active peer playing yet"); return; }
@@ -4597,8 +4969,9 @@
     const pos = Math.max(0, targetPeer.pos + el * targetPeer.rate + state.offsetSec);
     state.suppressUntil = performance.now() + 1800;
     state.lastActorId = targetPeer.id;
-    video.playbackRate = 1.0; video.currentTime = pos;
-    if (targetPeer.state === "playing") video.play().catch(() => {}); else video.pause();
+    mediaSetRate(1.0); mediaSeek(pos);
+    if (targetPeer.state === "playing") { hidePauseBadge(); mediaPlay(); }
+    else { mediaPause(); showPauseBadge(targetPeer.name, pos); }
     showToast(`Synced to ${targetPeer.name} (${fmtTime(pos)})`);
     setSyncBadge("In Sync", "online");
   });
@@ -4687,11 +5060,17 @@
 
   document.addEventListener("keydown", (e) => {
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (e.code === "Space" && state.movieUrl) { e.preventDefault(); video.paused ? video.play().catch(() => {}) : video.pause(); }
-    else if (e.key === "ArrowRight" && state.movieUrl) video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
-    else if (e.key === "ArrowLeft" && state.movieUrl) video.currentTime = Math.max(0, video.currentTime - 5);
+    if (e.code === "Space" && state.movieUrl) { e.preventDefault(); mediaIsPaused() ? mediaPlay() : mediaPause(); }
+    else if (e.key === "ArrowRight" && state.movieUrl) mediaSeek(Math.min(mediaGetDuration() || 9e9, mediaGetTime() + 5));
+    else if (e.key === "ArrowLeft" && state.movieUrl) mediaSeek(Math.max(0, mediaGetTime() - 5));
     else if (e.key.toLowerCase() === "f" && state.movieUrl) toggleCinemaFullscreen();
-    else if (e.key.toLowerCase() === "m") video.muted = !video.muted;
+    else if (e.key.toLowerCase() === "m") {
+      if (isYtMode()) {
+        try { state.ytPlayer.isMuted() ? state.ytPlayer.unMute() : state.ytPlayer.mute(); } catch {}
+      } else {
+        video.muted = !video.muted;
+      }
+    }
     else if (e.key.toLowerCase() === "t") $("workspace").classList.toggle("theater");
   });
 
