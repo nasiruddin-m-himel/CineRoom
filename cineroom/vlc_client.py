@@ -113,6 +113,7 @@ class VlcClient:
         self._password: str = ""
         self._auth_header: str = ""
         self._last_length: int = 0
+        self._last_movie_path: str = ""
 
     def is_running(self) -> bool:
         with self._lock:
@@ -126,32 +127,57 @@ class VlcClient:
             self._password = password
             self._auth_header = f"Basic {token}"
 
+    def _prepare_initial_playback(self, movie_path: str, start_paused: bool, timeout: float = 5.0) -> None:
+        """Wait for VLC to load media metadata and render frame 0 before optionally pausing at 0s."""
+        deadline = time.monotonic() + timeout
+        started_at = time.monotonic()
+        nudged_play = False
+        reloaded = False
+        while time.monotonic() < deadline:
+            st = self.get_status()
+            if st.connected and st.length > 0 and st.state in {"playing", "paused"}:
+                if start_paused:
+                    self.force_pause()
+                    self.seek(0)
+                return
+            elapsed = time.monotonic() - started_at
+            if st.connected and st.state == "stopped":
+                if not nudged_play and elapsed >= 0.6:
+                    self._request("?command=pl_play", timeout=1.5)
+                    nudged_play = True
+                elif nudged_play and not reloaded and elapsed >= 1.5:
+                    self.load_file(movie_path)
+                    reloaded = True
+            time.sleep(0.06)
+        if start_paused:
+            self.force_pause()
+
     def launch(self, vlc_path: str, movie_path: str, start_paused: bool = True) -> None:
         if not os.path.isfile(vlc_path):
             raise FileNotFoundError(f"VLC executable not found: {vlc_path}")
         if not os.path.isfile(movie_path):
             raise FileNotFoundError(f"Movie file not found: {movie_path}")
+        with self._lock:
+            self._last_movie_path = movie_path
         if self.is_running() and self.get_status().connected:
             self.load_file(movie_path)
-            if start_paused:
-                time.sleep(0.25)
-                self.force_pause()
+            self._prepare_initial_playback(movie_path, start_paused=start_paused)
             return
 
         port = pick_free_port()
         password = secrets.token_urlsafe(15)
         cmd = [
             vlc_path,
+            "--no-one-instance",
+            "--playlist-autostart",
             "--extraintf", "http",
             "--http-host", "127.0.0.1",
             "--http-port", str(port),
             "--http-password", password,
             "--no-qt-privacy-ask",
             "--no-qt-error-dialogs",
+            movie_path,
         ]
-        if start_paused:
-            cmd.append("--start-paused")
-        cmd.append(movie_path)
 
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.attach(port, password, process=proc)
@@ -161,8 +187,9 @@ class VlcClient:
                 self.detach()
                 raise RuntimeError("VLC exited immediately after launching.")
             if self.get_status().connected:
+                self._prepare_initial_playback(movie_path, start_paused=start_paused)
                 return
-            time.sleep(0.25)
+            time.sleep(0.15)
         raise RuntimeError("VLC did not respond on its local HTTP interface within 10 seconds.")
 
     def _request(self, query: str = "", timeout: float = 1.0) -> dict | None:
@@ -237,6 +264,22 @@ class VlcClient:
         return self._request("?command=pl_forcepause", timeout=1.5) is not None
 
     def force_resume(self) -> bool:
+        st = self.get_status()
+        if not st.connected:
+            return False
+        if st.state == "stopped":
+            self._request("?command=pl_play", timeout=1.5)
+            time.sleep(0.15)
+            st2 = self.get_status()
+            if st2.state == "stopped":
+                with self._lock:
+                    last_movie = self._last_movie_path
+                if last_movie and os.path.isfile(last_movie):
+                    return self.load_file(last_movie)
+                return False
+            if st2.state == "paused":
+                return self._request("?command=pl_forceresume", timeout=1.5) is not None
+            return True
         return self._request("?command=pl_forceresume", timeout=1.5) is not None
 
     def seek(self, seconds: float) -> bool:
@@ -260,6 +303,8 @@ class VlcClient:
         return self._request(f"?command=subtitle_track&val={int(stream_id)}", timeout=1.5) is not None
 
     def load_file(self, movie_path: str) -> bool:
+        with self._lock:
+            self._last_movie_path = movie_path
         uri = quote(Path(movie_path).resolve().as_uri(), safe="")
         return self._request(f"?command=in_play&input={uri}", timeout=1.5) is not None
 
@@ -274,6 +319,7 @@ class VlcClient:
             self._password = ""
             self._auth_header = ""
             self._last_length = 0
+            self._last_movie_path = ""
 
     def terminate(self) -> None:
         with self._lock:
