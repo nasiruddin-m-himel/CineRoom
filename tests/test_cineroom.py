@@ -10,7 +10,10 @@ import uuid
 from cineroom.crypto import decrypt_payload, derive_room_secrets, encrypt_payload
 from cineroom.sync_engine import SyncEngine
 from cineroom.transport import SyncTransport
-from cineroom.vlc_client import VlcStatus, parse_vlc_streams
+from cineroom.vlc_client import VlcClient, VlcStatus, parse_vlc_streams
+import os
+import tempfile
+from unittest import mock
 
 
 class FakeVlc:
@@ -195,6 +198,66 @@ class TestCineRoomV2(unittest.TestCase):
             a.disconnect()
             b.disconnect()
             c.disconnect()
+
+    def test_force_resume_wakes_stopped_vlc(self) -> None:
+        client = VlcClient()
+        queries: list[str] = []
+        states = iter([
+            VlcStatus(connected=True, state="stopped", pos=0.0, length=0),
+            VlcStatus(connected=True, state="playing", pos=0.1, length=1200),
+        ])
+        with mock.patch.object(client, "get_status", side_effect=lambda: next(states)):
+            with mock.patch.object(client, "_request", side_effect=lambda q, timeout=1.5: queries.append(q) or {}) as _:
+                self.assertTrue(client.force_resume())
+        self.assertEqual(queries, ["?command=pl_play"])
+
+    def test_force_resume_falls_back_to_load_file_when_playlist_empty(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".mkv", delete=False) as tf:
+            tmp_movie = tf.name
+        try:
+            client = VlcClient()
+            client._last_movie_path = tmp_movie
+            queries: list[str] = []
+            states = iter([
+                VlcStatus(connected=True, state="stopped", pos=0.0, length=0),
+                VlcStatus(connected=True, state="stopped", pos=0.0, length=0),
+            ])
+            with mock.patch.object(client, "get_status", side_effect=lambda: next(states)):
+                with mock.patch.object(client, "_request", side_effect=lambda q, timeout=1.5: queries.append(q) or {}):
+                    self.assertTrue(client.force_resume())
+            self.assertEqual(queries[0], "?command=pl_play")
+            self.assertTrue(queries[1].startswith("?command=in_play&input="))
+        finally:
+            os.unlink(tmp_movie)
+
+    def test_launch_uses_no_one_instance_and_autostart(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".exe", delete=False) as ve, \
+             tempfile.NamedTemporaryFile(suffix=".mkv", delete=False) as me:
+            vlc_exe, mv_file = ve.name, me.name
+        try:
+            launched_cmds: list[list[str]] = []
+            client = VlcClient()
+            fake_proc = mock.Mock()
+            fake_proc.poll.return_value = None
+            paused_calls: list[str] = []
+
+            def fake_popen(cmd, **_kwargs):
+                launched_cmds.append(list(cmd))
+                return fake_proc
+
+            with mock.patch("subprocess.Popen", side_effect=fake_popen):
+                with mock.patch.object(client, "get_status", return_value=VlcStatus(connected=True, state="playing", pos=0.2, length=3600)):
+                    with mock.patch.object(client, "force_pause", side_effect=lambda: paused_calls.append("pause") or True):
+                        with mock.patch.object(client, "seek", side_effect=lambda s: paused_calls.append(f"seek:{s}") or True):
+                            client.launch(vlc_exe, mv_file, start_paused=True)
+            cmd = launched_cmds[0]
+            self.assertIn("--no-one-instance", cmd)
+            self.assertIn("--playlist-autostart", cmd)
+            self.assertNotIn("--start-paused", cmd)
+            self.assertEqual(paused_calls, ["pause", "seek:0"])
+        finally:
+            os.unlink(vlc_exe)
+            os.unlink(mv_file)
 
 
 if __name__ == "__main__":
