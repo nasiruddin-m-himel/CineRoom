@@ -502,8 +502,13 @@
 
         <div id="dropOverlay" class="drop-overlay">
           <div class="drop-icon">🍿</div>
+          <div id="dropHostCard" style="display:none; width:100%; max-width:440px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.45); border-radius:14px; padding:14px 16px; margin-bottom:6px;">
+            <div id="dropHostTitle" style="font-size:13.5px; font-weight:700; color:#e0f2fe; margin-bottom:4px;">📡 Host is sharing a movie!</div>
+            <div id="dropHostMeta" style="font-size:12px; color:var(--muted); margin-bottom:10px; word-break:break-word;"></div>
+            <button id="btnDropLoadHost" class="btn btn-cyan" type="button" style="width:100%; padding:10px 14px; font-size:13.5px; font-weight:700;">▶ Load &amp; Play Movie from Host</button>
+          </div>
           <h2>Drop your movie or pick a file</h2>
-          <p>Both have the file? Pick it locally for zero data use. Only <b>one</b> person has it? Host can click <b>📡 Host Stream</b> so friends stream original quality straight in RAM (zero download)!</p>
+          <p>Just pick your movie in the browser — CineRoom <b>automatically shares it</b> so friends can hit <b>Load &amp; Play</b> in one click! Zero EXE or downloads needed.</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
             <button id="btnPickBig" class="btn btn-primary">📂 Choose Movie File</button>
             <button id="btnYtBig" class="btn btn-violet" type="button">▶️ YouTube Video</button>
@@ -561,8 +566,9 @@
       <div id="p2pBanner" class="p2p-banner">
         <span id="p2pBannerText">📡 Ready to stream</span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button id="btnStreamFromHost" class="btn btn-sm btn-cyan" style="display:none;">▶ Stream in RAM (No Download)</button>
+          <button id="btnStreamFromHost" class="btn btn-sm btn-cyan" style="display:none;">▶ Load &amp; Play from Host</button>
           <button id="btnUseRelay" class="btn btn-sm btn-violet" style="display:none;">🛡️ Use Relay Mode</button>
+          <button id="btnCompatBrowser" class="btn btn-sm btn-amber" style="display:none;" title="Stream directly from host's playing video (fixes black screen / unsupported codecs with no EXE)">📺 Compatibility Mode</button>
           <button id="btnStopStream" class="btn btn-sm" style="display:none;">✖ Disconnect Stream</button>
         </div>
       </div>
@@ -635,7 +641,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v2.9.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v3.0.0</div>
     </section>
 
     <aside class="sidebar">
@@ -753,9 +759,9 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v2.9.0";
+  const SITE_VERSION = "v3.0.0";
   const verEl = document.getElementById("siteVersion");
-  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Cloudflare Direct Stream + P2P + Encrypted Sync`;
+  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Instant Browser P2P + Universal Stream + Encrypted Sync`;
 
   const encUtf8 = (s) => new TextEncoder().encode(s);
   const decUtf8 = (b) => new TextDecoder().decode(b);
@@ -1043,7 +1049,7 @@
   };
   const CHUNK_FRAME_SIZE = 16384; // 16 KB DataChannel slices
   const MAX_DC_BUFFER = 2 * 1024 * 1024;
-  const MAX_RAM_CACHE = 24 * 1024 * 1024;
+  const MAX_RAM_CACHE = 48 * 1024 * 1024; // 48 MB LRU cache
 
   const COLORS = ["#ff5e7e", "#8b5cf6", "#2ed573", "#38bdf8", "#f59e0b", "#ec4899", "#14b8a6", "#f97316"];
   const WORDS = [
@@ -1124,6 +1130,7 @@
     viewerDc: null,
     nextReqId: 1,
     pendingReqs: new Map(), // reqId -> { chunks, received, total, resolve, reject, timer }
+    inFlightReqs: new Map(), // "start-end" -> Promise<Uint8Array>
     ramCache: new Map(), // "start-end" -> Uint8Array
     ramCacheBytes: 0,
     streamBytesWindow: [],
@@ -1132,6 +1139,10 @@
     p2pDisconnectTimer: null,
     hostPendingIce: new Map(), // viewerId -> candidate[]
     viewerPendingIce: [],
+    compatPc: null,
+    compatPendingIce: [],
+    hostCompatViewers: new Map(), // viewerId -> { pc, stream }
+    hostCompatPendingIce: new Map(), // viewerId -> candidate[]
 
     ready: false,
     offsetSec: 0,
@@ -1307,6 +1318,16 @@
         bufferSec: Number(bufferAhead.toFixed(1)),
       };
     }
+    if (state.sourceType === "live_compat") {
+      return {
+        source: "p2p_stream",
+        loadedPct: 100,
+        downSpeed: 0,
+        upSpeed: 0,
+        ramMB: 0,
+        bufferSec: Number(bufferAhead.toFixed(1)),
+      };
+    }
     if (state.sourceType === "p2p_stream" && state.streamInfo) {
       const dur = video.duration && !Number.isNaN(video.duration) ? video.duration : 0;
       const pct = dur > 0 ? Math.min(100, Math.round(((video.currentTime + bufferAhead) / dur) * 100)) : (bufferAhead > 0 ? 10 : 0);
@@ -1340,10 +1361,11 @@
     if (window.location.protocol === "file:") return false;
     try {
       const reg = await navigator.serviceWorker.register("./sw.js");
+      try { reg.update().catch(() => {}); } catch {}
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) {
         await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 2500);
+          const timer = setTimeout(resolve, 3500);
           navigator.serviceWorker.addEventListener("controllerchange", () => {
             clearTimeout(timer);
             resolve();
@@ -1351,6 +1373,9 @@
         });
       }
       state.swReady = Boolean(navigator.serviceWorker.controller);
+      if (state.swReady) {
+        try { sessionStorage.removeItem("cineroom_sw_reloaded"); } catch {}
+      }
       return state.swReady || Boolean(reg.active);
     } catch {
       return false;
@@ -1360,6 +1385,7 @@
   function clearRamCache() {
     state.ramCache.clear();
     state.ramCacheBytes = 0;
+    state.inFlightReqs.clear();
     for (const req of state.pendingReqs.values()) {
       clearTimeout(req.timer);
       req.reject(new Error("Stream closed"));
@@ -1395,6 +1421,38 @@
     return null;
   }
 
+  async function requestRangeFromHostWithRetry(start, end, retries = 2) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await requestRangeFromHost(start, end);
+      } catch (err) {
+        lastErr = err;
+        const msg = String(err && err.message ? err.message : err);
+        if (attempt >= retries || state.streamTransport === "none" || /closed|mismatch/i.test(msg)) break;
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+    throw lastErr || new Error("Range request failed");
+  }
+
+  function fetchRangeCached(start, end) {
+    const cached = getFromRamCache(start, end);
+    if (cached) return Promise.resolve(cached);
+    const key = `${start}-${end}`;
+    if (state.inFlightReqs.has(key)) return state.inFlightReqs.get(key);
+    const p = requestRangeFromHostWithRetry(start, end, 2)
+      .then((bytes) => {
+        if (state.streamInfo) putRamCache(start, end, bytes);
+        return bytes;
+      })
+      .finally(() => {
+        state.inFlightReqs.delete(key);
+      });
+    state.inFlightReqs.set(key, p);
+    return p;
+  }
+
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", async (event) => {
       const msg = event.data;
@@ -1405,16 +1463,23 @@
           port.postMessage({ error: "Stream mismatch" });
           return;
         }
-        const cached = getFromRamCache(msg.start, msg.end);
-        if (cached) {
-          const copy = cached.slice().buffer;
-          port.postMessage(copy, [copy]);
-          return;
-        }
-        const bytes = await requestRangeFromHost(msg.start, msg.end);
-        putRamCache(msg.start, msg.end, bytes);
+        const bytes = await fetchRangeCached(msg.start, msg.end);
         const out = bytes.slice().buffer;
         port.postMessage(out, [out]);
+
+        // Non-blocking lookahead prefetch for smooth WebRTC playback
+        if (state.streamTransport === "webrtc" && state.streamInfo && state.pendingReqs.size < 3) {
+          const pfSize = 1048576; // 1 MB
+          let nextStart = msg.end + 1;
+          for (let i = 0; i < 2; i++) {
+            if (nextStart >= state.streamInfo.size) break;
+            const nextEnd = Math.min(state.streamInfo.size - 1, nextStart + pfSize - 1);
+            if (!getFromRamCache(nextStart, nextEnd) && !state.inFlightReqs.has(`${nextStart}-${nextEnd}`)) {
+              fetchRangeCached(nextStart, nextEnd).catch(() => {});
+            }
+            nextStart = nextEnd + 1;
+          }
+        }
       } catch (err) {
         port.postMessage({ error: String(err && err.message ? err.message : err) });
       }
@@ -1424,18 +1489,51 @@
   /* =========================================================================
    * DIRECT WEBRTC P2P HOST & STREAMER (ORIGINAL FILE IN RAM)
    * ========================================================================= */
-  function startHostingMovie() {
+  function sendHostSubToViewer(dc = null) {
+    if (!state.loadedSub || !state.loadedSub.text) return;
+    if (dc && dc.readyState === "open") {
+      try {
+        dc.send(JSON.stringify({
+          op: "sub_vtt",
+          name: state.loadedSub.name || "Shared Subtitles",
+          lang: state.loadedSub.lang || "",
+          text: state.loadedSub.text,
+        }));
+      } catch {}
+    }
+    if (state.connected && state.loadedSub.text.length <= 200000) {
+      sendEvent("sub_share", state.loadedSub);
+    }
+  }
+
+  function startHostingMovie(opts = {}) {
+    const silent = Boolean(opts && opts.silent);
     if (!state.localFile) {
-      showToast("Pick a local movie file first!");
+      if (!silent) showToast("Pick a local movie file first!");
       return;
     }
     if (!state.connected) {
-      showToast("Connect to a room first!");
+      if (!silent) showToast("Connect to a room first!");
       return;
     }
     if (state.isHosting) {
-      stopHostingMovie();
-      return;
+      if (!silent) {
+        stopHostingMovie();
+        return;
+      }
+      // Silent re-announce (e.g., picked a new movie or reconnected to room)
+      state.relaySendQueue = [];
+      for (const v of state.hostViewers.values()) {
+        try { v.dc && v.dc.close(); } catch {}
+        try { v.pc && v.pc.close(); } catch {}
+      }
+      state.hostViewers.clear();
+      for (const cv of state.hostCompatViewers.values()) {
+        try { cv.pc && cv.pc.close(); } catch {}
+      }
+      state.hostCompatViewers.clear();
+      state.hostPendingIce.clear();
+      state.hostCompatPendingIce.clear();
     }
     state.isHosting = true;
     state.hostStreamId = toHex(randomBytes(6));
@@ -1447,11 +1545,15 @@
       size: state.localFile.size,
       mime: guessMime(state.localFile.name),
     });
-    if (state.loadedSub && state.loadedSub.text.length <= 260000) {
+    if (state.loadedSub && state.loadedSub.text.length <= 200000) {
       sendEvent("sub_share", state.loadedSub);
     }
-    addChat("sys", "", `📡 You are hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) in original quality!`);
-    showToast("📡 Hosting active — friends can now stream in RAM!");
+    if (!silent) {
+      addChat("sys", "", `📡 You are hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) in original quality!`);
+      showToast("📡 Hosting active — friends can click Load & Play!");
+    } else {
+      addChat("sys", "", `📡 Sharing "${state.localFile.name}" (${fmtSize(state.localFile.size)}) — friends can click Load & Play!`);
+    }
     updateP2PBanner();
   }
 
@@ -1465,6 +1567,12 @@
       try { v.pc && v.pc.close(); } catch {}
     }
     state.hostViewers.clear();
+    for (const cv of state.hostCompatViewers.values()) {
+      try { cv.pc && cv.pc.close(); } catch {}
+    }
+    state.hostCompatViewers.clear();
+    state.hostPendingIce.clear();
+    state.hostCompatPendingIce.clear();
     $("btnHostStream").classList.remove("btn-green");
     $("btnHostStream").textContent = "📡 Host Stream";
     if (state.connected) sendEvent("host_stop", {});
@@ -1474,7 +1582,7 @@
   async function processRelayQueue() {
     if (state.relaySending) return;
     state.relaySending = true;
-    const RELAY_CHUNK = 32768; // 32 KB over encrypted WSS
+    const RELAY_CHUNK = 16384; // 16 KB raw slices stay well within public WSS MQTT limits
     try {
       while (state.relaySendQueue.length && state.isHosting && state.localFile && state.connected) {
         const { target, reqId, start, end } = state.relaySendQueue.shift();
@@ -1493,7 +1601,7 @@
             data: toBase64(part),
           });
           state.hostBytesWindow.push({ t: performance.now(), bytes: part.byteLength });
-          await new Promise((r) => setTimeout(r, 12));
+          await new Promise((r) => setTimeout(r, 22));
         }
       }
     } catch {}
@@ -1597,6 +1705,7 @@
       viewer.dc = dc;
       dc.onopen = () => {
         updateP2PBanner();
+        sendHostSubToViewer(dc);
         showToast(`📡 ${msg.name || "Friend"} connected to stream!`);
         addChat("sys", "", `✅ ${msg.name || "Friend"} P2P stream channel opened!`);
       };
@@ -1618,11 +1727,83 @@
 
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
-    await waitForIceGathering(pc, 1800);
     sendEvent("rtc_answer", {
       target: viewerId,
       sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
     });
+  }
+
+  async function handleHostCompatOffer(msg) {
+    if (!state.localFile && !state.movieUrl) return;
+    const viewerId = msg.sender;
+    const old = state.hostCompatViewers.get(viewerId);
+    if (old) { try { old.pc && old.pc.close(); } catch {} }
+
+    const captureFn = video.captureStream || video.mozCaptureStream;
+    if (!captureFn) {
+      addChat("sys", "", "⚠️ Your browser does not support video captureStream() for Universal Stream.");
+      return;
+    }
+
+    let outStream = null;
+    try {
+      const cap = captureFn.call(video);
+      outStream = new MediaStream();
+      cap.getVideoTracks().forEach((t) => outStream.addTrack(t));
+
+      let gotAudio = false;
+      if (wasmAc3.active && wasmAc3.ctx && wasmAc3.gain) {
+        try {
+          const dest = wasmAc3.ctx.createMediaStreamDestination();
+          wasmAc3.gain.connect(dest);
+          dest.stream.getAudioTracks().forEach((t) => outStream.addTrack(t));
+          gotAudio = outStream.getAudioTracks().length > 0;
+        } catch {}
+      } else if (state.altAudioActive && (altAudio.captureStream || altAudio.mozCaptureStream)) {
+        try {
+          const acap = (altAudio.captureStream || altAudio.mozCaptureStream).call(altAudio);
+          acap.getAudioTracks().forEach((t) => outStream.addTrack(t));
+          gotAudio = outStream.getAudioTracks().length > 0;
+        } catch {}
+      }
+      if (!gotAudio) {
+        cap.getAudioTracks().forEach((t) => outStream.addTrack(t));
+      }
+    } catch (err) {
+      addChat("sys", "", `⚠️ Could not capture video stream: ${err && err.message ? err.message : err}`);
+      return;
+    }
+
+    const pc = new RTCPeerConnection(RTC_CFG);
+    state.hostCompatViewers.set(viewerId, { pc, stream: outStream });
+    outStream.getTracks().forEach((track) => pc.addTrack(track, outStream));
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sendEvent("compat_ice", {
+          target: viewerId,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+        });
+      }
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (["failed", "closed"].includes(pc.iceConnectionState)) {
+        state.hostCompatViewers.delete(viewerId);
+      }
+    };
+
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    const pending = state.hostCompatPendingIce.get(viewerId);
+    if (pending) await flushIceQueue(pc, pending);
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendEvent("compat_answer", {
+      target: viewerId,
+      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+    });
+    showToast(`📺 Sending Universal Stream to ${msg.name || "friend"}!`);
+    addChat("sys", "", `📺 Universal Compatibility Stream started for ${msg.name || "friend"} (browser-to-browser, zero EXE).`);
   }
 
   function requestRangeFromHost(start, end) {
@@ -1700,6 +1881,151 @@
     }
   }
 
+  function inspectP2pMkv(info) {
+    state.audioOptions.forEach((a) => { if (a.blobUrl) URL.revokeObjectURL(a.blobUrl); });
+    stopWasmAc3();
+    stopAltAudio();
+    state.audioOptions = [];
+    state.subOptions = [];
+    state.selectedAudioIdx = 0;
+    state.selectedSubIdx = -1;
+    state.mkvMeta = null;
+    state.mkvReadSlice = null;
+    clearSubRenderers();
+    $("btnExtractSubs").style.display = "none";
+
+    video.onerror = () => {
+      if (state.sourceType !== "p2p_stream") return;
+      const errCode = video.error ? video.error.code : 0;
+      const hostPeer = state.peers.get(state.streamHostId) || Array.from(state.peers.values()).find((p) => p.hosting && p.hosting.streamId);
+      if (hostPeer && (errCode === 3 || errCode === 4)) {
+        warnBanner.innerHTML = `⚠️ <b>This browser couldn't decode that file format directly.</b> Switching to <b>Universal Stream</b> (zero EXE)...`;
+        warnBanner.classList.add("show");
+        startCompatBrowserStream(hostPeer);
+      }
+    };
+
+    video.onloadedmetadata = () => {
+      scheduleBlackScreenCheck();
+      if (video.audioTracks && video.audioTracks.length > 0 && !state.audioOptions.length) {
+        state.audioOptions = Array.from(video.audioTracks).map((t, i) => ({
+          index: i,
+          label: [t.label, t.language ? t.language.toUpperCase() : ""].filter(Boolean).join(" • ") || `Audio ${i + 1}`,
+          lang: (t.language || "").toLowerCase(),
+        }));
+        refreshTrackSelectors();
+      }
+      if (state.connected) sendEvent("heartbeat", myPlaybackPayload());
+      renderMembers(); checkDurationMismatch(); updateRadarUI();
+    };
+
+    if (!info || !info.name || !info.name.toLowerCase().endsWith(".mkv")) {
+      refreshTrackSelectors();
+      return;
+    }
+
+    const totalSize = Number(info.size || 0);
+    const readSliceFn = async (off, len) => {
+      const start = Math.max(0, Math.floor(off));
+      const endTotal = Math.min(totalSize, start + Math.max(0, Math.floor(len)));
+      if (endTotal <= start) return new Uint8Array(0);
+      const step = 524288; // 512 KB max slice per fetch
+      const out = new Uint8Array(endTotal - start);
+      let pos = 0;
+      while (start + pos < endTotal) {
+        const s = start + pos;
+        const e = Math.min(endTotal - 1, s + step - 1);
+        const chunk = await fetchRangeCached(s, e);
+        out.set(chunk, pos);
+        pos += chunk.byteLength;
+        if (chunk.byteLength === 0) break;
+      }
+      return pos === out.byteLength ? out : out.subarray(0, pos);
+    };
+
+    inspectMkvWithSeekHead(readSliceFn, totalSize, 512 * 1024).then((meta) => {
+      if (!meta || !state.streamInfo || state.streamInfo.streamId !== info.streamId) {
+        refreshTrackSelectors();
+        return;
+      }
+      state.mkvMeta = meta;
+      state.mkvReadSlice = readSliceFn;
+      state.audioOptions = meta.audioTracks || [];
+      state.subOptions = (meta.subTracks || []).map((t) => ({
+        index: t.index, label: t.label, lang: t.lang, kind: t.kind,
+        text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
+      }));
+      refreshTrackSelectors();
+      if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
+        const a0 = state.audioOptions[0];
+        if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec)) {
+          applyLocalAudioIndex(0, false);
+        }
+      }
+    }).catch(() => refreshTrackSelectors());
+  }
+
+  async function startCompatBrowserStream(hostPeer) {
+    if (!hostPeer) return;
+    stopViewerStream(false);
+    const info = hostPeer.hosting || { streamId: "live", name: hostPeer.filename || "Movie", size: 0, mime: "video/mp4" };
+    state.streamHostId = hostPeer.id;
+    state.streamHostName = hostPeer.name;
+    state.streamInfo = { ...info };
+    state.compatPendingIce = [];
+    state.p2pConnectStatus = `📺 Starting Universal Stream from ${hostPeer.name}...`;
+    showToast(`📺 Connecting Universal Stream from ${hostPeer.name}...`);
+    updateP2PBanner();
+
+    const pc = new RTCPeerConnection(RTC_CFG);
+    state.compatPc = pc;
+    pc.addTransceiver("video", { direction: "recvonly" });
+    pc.addTransceiver("audio", { direction: "recvonly" });
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        sendEvent("compat_ice", {
+          target: hostPeer.id,
+          candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
+        });
+      }
+    };
+    pc.ontrack = (ev) => {
+      if (state.compatPc !== pc) return;
+      const stream = ev.streams && ev.streams[0];
+      if (!stream) return;
+      if (typeof stopYouTubeVideo === "function") stopYouTubeVideo();
+      video.onerror = null;
+      video.removeAttribute("src");
+      video.srcObject = stream;
+      state.sourceType = "live_compat";
+      state.movieUrl = "live_compat";
+      state.movieName = info.name || "Movie";
+      state.p2pConnectStatus = "";
+      dropOverlay.classList.add("hidden");
+      warnBanner.classList.remove("show");
+      video.play().catch(() => showToast("Tap play to start Universal Stream"));
+      showToast(`📺 Playing Universal Stream from ${hostPeer.name}!`);
+      addChat("sys", "", `📺 Connected to Universal Browser Stream "${state.movieName}" from ${hostPeer.name} (zero EXE!).`);
+      updateP2PBanner();
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (state.compatPc !== pc) return;
+      if (pc.iceConnectionState === "failed") {
+        showToast("Universal Stream failed — check firewall or ask host to press Play first.");
+        state.p2pConnectStatus = `⚠️ Universal Stream blocked (ICE failed).`;
+        updateP2PBanner();
+      }
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    sendEvent("compat_offer", {
+      target: hostPeer.id,
+      sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
+    });
+  }
+
   function activateRelayStream(hostPeer) {
     if (!hostPeer || !hostPeer.hosting) return;
     clearTimeout(state.p2pConnectTimer);
@@ -1717,8 +2043,9 @@
     state.sourceType = "p2p_stream";
     state.movieName = info.name;
 
-    const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
+    const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}&chunk=262144`;
     state.movieUrl = streamUrl;
+    video.srcObject = null;
     video.src = streamUrl;
     video.pause();
     dropOverlay.classList.add("hidden");
@@ -1726,9 +2053,10 @@
     addChat("sys", "", `🛡️ Streaming "${info.name}" via Encrypted WSS Relay (${state.brokerLabel}) — works through strict firewalls!`);
     updateP2PBanner();
     if (info.name.toLowerCase().endsWith(".mkv")) {
-      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Video is streaming from ${hostPeer.name} in original quality. If your browser has no audio on this MKV (Dolby AC3/DTS), use MP4/WebM or watch with a local file in VLC.`;
+      warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original quality from ${hostPeer.name}. Built-in Dolby AC-3 decoding is enabled automatically; if you see a black screen or no audio, click <b>📺 Compatibility Mode</b> above (no EXE needed!).`;
       warnBanner.classList.add("show");
     } else warnBanner.classList.remove("show");
+    inspectP2pMkv(info);
   }
 
   async function startStreamingFromHost(hostPeer) {
@@ -1742,12 +2070,21 @@
 
     const okSw = await ensureServiceWorker();
     if (!okSw) {
-      showToast("Could not start Service Worker — press F5 to reload once.");
+      showToast("Could not start Service Worker — switching to Universal Stream...");
+      startCompatBrowserStream(hostPeer);
       return;
     }
     if (!navigator.serviceWorker.controller) {
-      showToast("Finishing one-time page setup — please press F5 (Refresh) once, then click Stream again!");
-      addChat("sys", "", "⚠️ Please refresh the page once (F5) so the Service Worker can intercept RAM stream chunks.");
+      let alreadyReloaded = false;
+      try { alreadyReloaded = sessionStorage.getItem("cineroom_sw_reloaded") === "1"; } catch {}
+      if (!alreadyReloaded) {
+        try { sessionStorage.setItem("cineroom_sw_reloaded", "1"); } catch {}
+        showToast("Finishing one-time setup — reloading automatically...");
+        setTimeout(() => window.location.reload(), 300);
+        return;
+      }
+      showToast("Service Worker unavailable — switching to Universal Stream!");
+      startCompatBrowserStream(hostPeer);
       return;
     }
 
@@ -1757,7 +2094,7 @@
     state.streamHostName = hostPeer.name;
     state.streamInfo = { ...info };
     state.viewerPendingIce = [];
-    state.p2pConnectStatus = `📡 Gathering network info for ${hostPeer.name}...`;
+    state.p2pConnectStatus = `📡 Connecting directly to ${hostPeer.name}...`;
     showToast(`📡 Connecting P2P to ${hostPeer.name}...`);
     updateP2PBanner();
 
@@ -1775,8 +2112,8 @@
 
     clearTimeout(state.p2pConnectTimer);
     state.p2pConnectTimer = setTimeout(() => {
-      if (dc.readyState !== "open") triggerFallback("Direct P2P took >8s");
-    }, 8000);
+      if (dc.readyState !== "open") triggerFallback("Direct P2P took >14s");
+    }, 14000);
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
@@ -1797,12 +2134,30 @@
           if (state.viewerPc === pc && pc.iceConnectionState === "disconnected" && dc.readyState !== "open") {
             triggerFallback("Direct P2P disconnected");
           }
-        }, 2000);
+        }, 2500);
       }
       updateP2PBanner();
     };
 
-    dc.onmessage = (ev) => handleStreamFrame(ev.data);
+    dc.onmessage = (ev) => {
+      if (typeof ev.data === "string") {
+        try {
+          const ctrl = JSON.parse(ev.data);
+          if (ctrl && ctrl.op === "sub_vtt" && ctrl.text) {
+            addOrUpdateSubOption({
+              label: ctrl.name || "Shared Subtitles",
+              lang: ctrl.lang || "",
+              text: ctrl.text,
+              select: true,
+              broadcast: false,
+            });
+            showToast(`💬 Loaded subtitles from ${hostPeer.name}!`);
+          }
+        } catch {}
+        return;
+      }
+      handleStreamFrame(ev.data);
+    };
     dc.onopen = () => {
       clearTimeout(state.p2pConnectTimer);
       clearTimeout(state.p2pDisconnectTimer);
@@ -1811,8 +2166,9 @@
       if (typeof stopYouTubeVideo === "function") stopYouTubeVideo();
       state.sourceType = "p2p_stream";
       state.movieName = info.name;
-      const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}`;
+      const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}&chunk=1048576`;
       state.movieUrl = streamUrl;
+      video.srcObject = null;
       video.src = streamUrl;
       video.pause();
       dropOverlay.classList.add("hidden");
@@ -1820,9 +2176,10 @@
       addChat("sys", "", `⚡ Direct P2P streaming "${info.name}" (${fmtSize(info.size)}) in RAM from ${hostPeer.name}.`);
       updateP2PBanner();
       if (info.name.toLowerCase().endsWith(".mkv")) {
-        warnBanner.innerHTML = `💡 <b>MKV notice:</b> Video is streaming directly from ${hostPeer.name} in original quality. If your browser has no audio on this MKV (Dolby AC3/DTS), use MP4/WebM or watch with a local file in VLC.`;
+        warnBanner.innerHTML = `💡 <b>MKV notice:</b> Streaming original quality from ${hostPeer.name}. Built-in Dolby AC-3 decoding is enabled automatically; if you see a black screen or no audio, click <b>📺 Compatibility Mode</b> above (no EXE needed!).`;
         warnBanner.classList.add("show");
       } else warnBanner.classList.remove("show");
+      inspectP2pMkv(info);
     };
     dc.onclose = () => {
       if (state.sourceType === "p2p_stream" && state.streamTransport === "webrtc") showToast("Host stream disconnected.");
@@ -1832,7 +2189,6 @@
     await pc.setLocalDescription(offer);
     state.p2pConnectStatus = `📡 Waiting for ${hostPeer.name} to accept P2P stream...`;
     updateP2PBanner();
-    await waitForIceGathering(pc, 1800);
     sendEvent("rtc_offer", {
       target: hostPeer.id,
       sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
@@ -1844,22 +2200,30 @@
     clearTimeout(state.p2pDisconnectTimer);
     if (typeof destroyHls === "function") destroyHls();
     $("btnCompatMode").style.display = "none";
+    $("btnCompatBrowser").style.display = "none";
     state.p2pConnectStatus = "";
     state.streamTransport = "none";
     state.viewerPendingIce = [];
+    state.compatPendingIce = [];
     clearRamCache();
     if (state.viewerDc) { try { state.viewerDc.close(); } catch {} state.viewerDc = null; }
     if (state.viewerPc) { try { state.viewerPc.close(); } catch {} state.viewerPc = null; }
+    if (state.compatPc) { try { state.compatPc.close(); } catch {} state.compatPc = null; }
+    if (clearVideo && video.srcObject) {
+      try { video.srcObject.getTracks().forEach((t) => t.stop()); } catch {}
+      video.srcObject = null;
+    }
     state.streamHostId = "";
     state.streamHostName = "";
     state.streamInfo = null;
-    if (clearVideo && (state.sourceType === "youtube" || state.sourceType === "direct_url")) {
+    if (clearVideo && (state.sourceType === "youtube" || state.sourceType === "direct_url" || state.sourceType === "live_compat")) {
       if (state.sourceType === "youtube" && typeof stopYouTubeVideo === "function") stopYouTubeVideo();
       state.activeStreamUrl = "";
       state.activeStreamName = "";
       state.sourceType = "none";
       state.movieUrl = null;
       state.movieName = "";
+      video.srcObject = null;
       video.removeAttribute("src");
       video.load();
       dropOverlay.classList.remove("hidden");
@@ -1869,6 +2233,8 @@
       state.sourceType = "none";
       state.movieUrl = null;
       state.movieName = "";
+      video.onerror = null;
+      video.srcObject = null;
       video.removeAttribute("src");
       video.load();
       dropOverlay.classList.remove("hidden");
@@ -1881,7 +2247,14 @@
     const txt = $("p2pBannerText");
     const btnStream = $("btnStreamFromHost");
     const btnRelay = $("btnUseRelay");
+    const btnCompat = $("btnCompatBrowser");
     const btnStop = $("btnStopStream");
+    const dropCard = $("dropHostCard");
+    const dropTitle = $("dropHostTitle");
+    const dropMeta = $("dropHostMeta");
+    const dropBtn = $("btnDropLoadHost");
+
+    if (dropCard) dropCard.style.display = "none";
 
     if (state.isHosting && state.localFile) {
       const now = performance.now();
@@ -1889,12 +2262,14 @@
         if (now - ts > 15000) state.hostRelayViewers.delete(vid);
       }
       const p2pCount = Array.from(state.hostViewers.values()).filter((v) => v.dc && v.dc.readyState === "open").length;
-      const viewers = p2pCount + state.hostRelayViewers.size;
+      const compatCount = state.hostCompatViewers.size;
+      const viewers = p2pCount + state.hostRelayViewers.size + compatCount;
       const up = fmtSpeed(calcRateBps(state.hostBytesWindow));
       banner.classList.add("show");
-      txt.textContent = `📡 Hosting "${state.localFile.name}" (${fmtSize(state.localFile.size)}) • ↑ ${up} • ${viewers} friend${viewers === 1 ? "" : "s"} streaming`;
+      txt.textContent = `📡 Sharing "${state.localFile.name}" (${fmtSize(state.localFile.size)}) • ↑ ${up} • ${viewers} friend${viewers === 1 ? "" : "s"} watching`;
       btnStream.style.display = "none";
       btnRelay.style.display = "none";
+      btnCompat.style.display = "none";
       btnStop.style.display = "none";
       return;
     }
@@ -1904,6 +2279,7 @@
       txt.textContent = `▶️ YouTube: "${state.ytTitle || state.ytVideoId}" — synced live for everyone`;
       btnStream.style.display = "none";
       btnRelay.style.display = "none";
+      btnCompat.style.display = "none";
       btnStop.style.display = "inline-flex";
       return;
     }
@@ -1912,6 +2288,16 @@
       txt.textContent = `🌐 Direct Stream: "${state.activeStreamName || state.movieName}"`;
       btnStream.style.display = "none";
       btnRelay.style.display = "none";
+      btnCompat.style.display = "none";
+      btnStop.style.display = "inline-flex";
+      return;
+    }
+    if (state.sourceType === "live_compat") {
+      banner.classList.add("show");
+      txt.textContent = `📺 Universal Stream "${state.movieName}" from ${state.streamHostName} — works on any browser, no EXE`;
+      btnStream.style.display = "none";
+      btnRelay.style.display = "none";
+      btnCompat.style.display = "none";
       btnStop.style.display = "inline-flex";
       return;
     }
@@ -1919,16 +2305,29 @@
       const ds = fmtSpeed(calcRateBps(state.streamBytesWindow));
       const ram = (state.ramCacheBytes / (1024 * 1024)).toFixed(1);
       const via = state.streamTransport === "wss_relay" ? `🛡️ Relay (${state.brokerLabel})` : "⚡ Direct P2P";
+      const hostPeer = state.peers.get(state.streamHostId);
       banner.classList.add("show");
       txt.textContent = `${via} "${state.streamInfo.name}" from ${state.streamHostName} • ↓ ${ds} • ${ram} MB in RAM`;
       btnStream.style.display = "none";
       btnRelay.style.display = "none";
+      if (hostPeer) {
+        btnCompat.style.display = "inline-flex";
+        btnCompat.onclick = () => startCompatBrowserStream(hostPeer);
+      } else {
+        btnCompat.style.display = "none";
+      }
       btnStop.style.display = "inline-flex";
       return;
     }
 
     const hostPeer = Array.from(state.peers.values()).find((p) => p.hosting && p.hosting.streamId);
     if (hostPeer) {
+      if (dropCard && state.sourceType === "none") {
+        dropCard.style.display = "block";
+        dropTitle.textContent = `📡 ${hostPeer.name} shared a movie!`;
+        dropMeta.textContent = `${hostPeer.hosting.name} (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download`;
+        dropBtn.onclick = () => startStreamingFromHost(hostPeer);
+      }
       banner.classList.add("show");
       if (state.p2pConnectStatus) {
         txt.textContent = state.p2pConnectStatus;
@@ -1937,12 +2336,15 @@
         btnRelay.onclick = async () => {
           const ok = await ensureServiceWorker();
           if (ok && navigator.serviceWorker.controller) activateRelayStream(hostPeer);
-          else showToast("Please press F5 once first so RAM streaming is active.");
+          else startCompatBrowserStream(hostPeer);
         };
+        btnCompat.style.display = "inline-flex";
+        btnCompat.onclick = () => startCompatBrowserStream(hostPeer);
       } else {
-        txt.textContent = `📡 ${hostPeer.name} is hosting "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — original quality, zero download!`;
-        btnStream.textContent = "▶ Stream in RAM (No Download)";
+        txt.textContent = `📡 ${hostPeer.name} is sharing "${hostPeer.hosting.name}" (${fmtSize(hostPeer.hosting.size)}) — ready to play!`;
+        btnStream.textContent = "▶ Load & Play from Host";
         btnRelay.style.display = "none";
+        btnCompat.style.display = "none";
       }
       btnStream.style.display = "inline-flex";
       btnStream.onclick = () => startStreamingFromHost(hostPeer);
@@ -2313,11 +2715,11 @@
     };
   }
 
-  function connectRoom() {
+  function connectRoom(preserveStreams = false) {
     const code = $("inpCode").value.trim();
     if (!code) { showToast("Enter a Secret Room Code first!"); return; }
     savePrefs();
-    disconnectRoom(true);
+    disconnectRoom(true, preserveStreams);
 
     state.connecting = true;
     updateHeaderUI();
@@ -2353,6 +2755,18 @@
         addChat("sys", "", `Connected to private room via ${b.label} (E2E encrypted).`);
         showToast(`Connected via ${b.label}`);
         sendEvent("hello", myPlaybackPayload());
+        if (state.localFile) {
+          if (state.isHosting) {
+            sendEvent("host_movie", {
+              streamId: state.hostStreamId,
+              name: state.localFile.name,
+              size: state.localFile.size,
+              mime: guessMime(state.localFile.name),
+            });
+          } else {
+            startHostingMovie({ silent: true });
+          }
+        }
         startLoops();
         updateHeaderUI(); renderMembers();
       },
@@ -2367,7 +2781,7 @@
           state.connected = false; updateHeaderUI();
           addChat("sys", "", "Connection lost. Reconnecting in 3s...");
           clearTimeout(state.reconnectTimer);
-          state.reconnectTimer = setTimeout(() => { if (!state.connected && state.secrets) connectRoom(); }, 3000);
+          state.reconnectTimer = setTimeout(() => { if (!state.connected && state.secrets) connectRoom(true); }, 3000);
         }
       },
     });
@@ -2376,11 +2790,13 @@
     mqtt.connect();
   }
 
-  function disconnectRoom(silent = false) {
+  function disconnectRoom(silent = false, preserveStreams = false) {
     clearTimeout(state.reconnectTimer);
     stopLoops();
-    if (state.isHosting) stopHostingMovie();
-    stopViewerStream(false);
+    if (!preserveStreams) {
+      if (state.isHosting) stopHostingMovie();
+      stopViewerStream(false);
+    }
     if (state.connected) sendEvent("bye", {});
     if (state.mqtt) { state.mqtt.close(); state.mqtt = null; }
     state.connected = false; state.connecting = false;
@@ -2477,6 +2893,8 @@
       state.peers.delete(msg.sender);
       const hv = state.hostViewers.get(msg.sender);
       if (hv) { try { hv.pc.close(); } catch {} state.hostViewers.delete(msg.sender); }
+      const cv = state.hostCompatViewers.get(msg.sender);
+      if (cv) { try { cv.pc.close(); } catch {} state.hostCompatViewers.delete(msg.sender); }
       if (state.streamHostId === msg.sender) stopViewerStream(false);
       addChat("sys", "", `${peer.name} left the room.`);
       updateHeaderUI(); renderMembers(); updateP2PBanner(); checkDurationMismatch(); checkSlowPeerBlame();
@@ -2509,7 +2927,15 @@
       addChat("sys", "", `${peer.name} joined the room.`);
       updatePeerFields(peer, msg);
       sendEvent("heartbeat", myPlaybackPayload());
-      if (state.isHosting && state.loadedSub && state.loadedSub.text.length <= 260000) {
+      if (state.isHosting && state.localFile) {
+        sendEvent("host_movie", {
+          streamId: state.hostStreamId,
+          name: state.localFile.name,
+          size: state.localFile.size,
+          mime: guessMime(state.localFile.name),
+        });
+      }
+      if (state.isHosting && state.loadedSub && state.loadedSub.text.length <= 200000) {
         sendEvent("sub_share", state.loadedSub);
       }
       updateHeaderUI(); renderMembers(); updateP2PBanner();
@@ -2589,6 +3015,38 @@
           try { await state.viewerPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
         } else {
           state.viewerPendingIce.push(msg.candidate);
+        }
+      }
+      return;
+    }
+    if (type === "compat_offer" && msg.target === clientId) {
+      handleHostCompatOffer(msg).catch((err) => addChat("sys", "", `⚠️ Universal Stream error: ${err && err.message ? err.message : err}`));
+      return;
+    }
+    if (type === "compat_answer" && msg.target === clientId && state.compatPc) {
+      try {
+        await state.compatPc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        await flushIceQueue(state.compatPc, state.compatPendingIce);
+      } catch (err) {
+        addChat("sys", "", `⚠️ Universal Stream answer error: ${err && err.message ? err.message : err}`);
+      }
+      return;
+    }
+    if (type === "compat_ice" && msg.target === clientId && msg.candidate) {
+      const cv = state.hostCompatViewers.get(msg.sender);
+      if (cv && cv.pc) {
+        if (cv.pc.remoteDescription) {
+          try { await cv.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+        } else {
+          const q = state.hostCompatPendingIce.get(msg.sender) || [];
+          q.push(msg.candidate);
+          state.hostCompatPendingIce.set(msg.sender, q);
+        }
+      } else if (state.compatPc && state.streamHostId === msg.sender) {
+        if (state.compatPc.remoteDescription) {
+          try { await state.compatPc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
+        } else {
+          state.compatPendingIce.push(msg.candidate);
         }
       }
       return;
@@ -2733,7 +3191,7 @@
   }
 
   function maybeCorrectDrift(msg, peer) {
-    if (!mediaHasLoaded() || mediaIsPaused() || peer.state !== "playing" || state.localBuffering) return;
+    if (!mediaHasLoaded() || state.sourceType === "live_compat" || mediaIsPaused() || peer.state !== "playing" || state.localBuffering) return;
     const leaderId = getLeaderId();
     if (leaderId !== peer.id) {
       if (leaderId === clientId && Math.abs(mediaGetRate() - 1) > 0.01) { mediaSetRate(1.0); state.currentRate = 1.0; }
@@ -2770,7 +3228,7 @@
 
   function pollLocalVideo() {
     const now = performance.now();
-    if (!mediaHasLoaded()) { state.lastPollMs = now; return; }
+    if (!mediaHasLoaded() || state.sourceType === "live_compat") { state.lastPollMs = now; return; }
     const dt = (now - state.lastPollMs) / 1000;
     state.lastPollMs = now;
     const curPos = mediaGetTime();
@@ -4095,10 +4553,17 @@
         if (state.sourceType === "direct_url") {
           showToast("🖤 10-bit x265 black screen detected — switching to H.264 Compat stream...");
           enableCompatStreamMode(Math.max(0, state.selectedAudioIdx));
-        } else if (state.sourceType === "local") {
-          warnBanner.innerHTML = `🖤 <b>Black screen (10-bit x265/HEVC isn't supported by Chrome on this PC):</b> Ask the host for a <b>🌐 Stream URL</b> from <b>CineRoom-Host.exe</b> (auto-converts live to H.264!), or open this file in <b>CineRoom-VLC.exe</b>.`;
+        } else if (state.sourceType === "p2p_stream") {
+          const hostPeer = state.peers.get(state.streamHostId);
+          warnBanner.innerHTML = `🖤 <b>Black screen detected (this browser can't decode HEVC/10-bit directly):</b> <button id="btnWarnCompat" class="btn btn-sm btn-amber" style="margin-left:6px;">📺 Switch to Universal Stream (No EXE)</button>`;
           warnBanner.classList.add("show");
-          showToast("🖤 10-bit x265 unsupported on this Chrome — use Host Stream URL or CineRoom-VLC.exe!");
+          const b = document.getElementById("btnWarnCompat");
+          if (b && hostPeer) b.onclick = () => startCompatBrowserStream(hostPeer);
+          showToast("🖤 Click 'Switch to Universal Stream' to fix black screen!");
+        } else if (state.sourceType === "local") {
+          warnBanner.innerHTML = `🖤 <b>Black screen (10-bit x265/HEVC isn't natively decoded by this browser):</b> Try opening in Chrome/Edge with hardware acceleration enabled, or convert to MP4 (H.264).`;
+          warnBanner.classList.add("show");
+          showToast("🖤 10-bit x265 unsupported on this browser");
         }
       }
     };
@@ -4131,7 +4596,7 @@
     if (isWasmAc3Codec(chosen.codec) && isBrowserUnsupportedAudio(chosen.codec) && state.mkvMeta && state.mkvReadSlice && chosen.trackNum != null) {
       startWasmAc3({
         readSliceFn: state.mkvReadSlice,
-        totalSize: state.localFile ? state.localFile.size : 0,
+        totalSize: state.localFile ? state.localFile.size : (state.streamInfo ? state.streamInfo.size : 0),
         meta: state.mkvMeta,
         trackNum: chosen.trackNum,
         codec: chosen.codec,
@@ -4253,8 +4718,13 @@
     } else if (sub.text) {
       state.loadedSub = { name: sub.label, lang: sub.lang || "", text: sub.text };
       attachSubtitleText(sub.label, sub.text);
-      if (broadcast && state.connected && $("chkSyncTracks").checked && sub.text.length <= 260000) {
-        sendEvent("sub_share", state.loadedSub);
+      if (broadcast && state.connected && $("chkSyncTracks").checked) {
+        if (sub.text.length <= 200000) sendEvent("sub_share", state.loadedSub);
+        if (state.isHosting) {
+          for (const v of state.hostViewers.values()) {
+            if (v.dc && v.dc.readyState === "open") sendHostSubToViewer(v.dc);
+          }
+        }
       }
     }
     refreshTrackSelectors();
@@ -4560,9 +5030,13 @@
     updateP2PBanner();
 
     if (file.name.toLowerCase().endsWith(".mkv")) {
-      warnBanner.innerHTML = `💡 <b>MKV tip:</b> If you hear no sound (Dolby AC3/DTS), Windows users can open <b>CineRoom-VLC.exe</b> with the same Room Code to sync in this exact room!`;
+      warnBanner.innerHTML = `💡 <b>MKV ready:</b> Built-in Dolby AC-3 decoding &amp; subtitle extraction are active automatically. Friends can click <b>Load &amp; Play</b> (or <b>Compatibility Mode</b> if their browser shows a black screen — no EXE needed!).`;
       warnBanner.classList.add("show");
     } else warnBanner.classList.remove("show");
+
+    if (state.connected) {
+      startHostingMovie({ silent: true });
+    }
 
     video.onloadedmetadata = () => {
       scheduleBlackScreenCheck();
@@ -4631,6 +5105,11 @@
     reader.onload = () => {
       const txt = String(reader.result || "");
       addOrUpdateSubOption({ label: file.name, lang: "", text: txt, select: true, broadcast: true });
+      if (state.isHosting) {
+        for (const v of state.hostViewers.values()) {
+          if (v.dc && v.dc.readyState === "open") sendHostSubToViewer(v.dc);
+        }
+      }
     };
     reader.readAsText(file);
   }
