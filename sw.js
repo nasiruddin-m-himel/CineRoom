@@ -1,5 +1,7 @@
-/* CineRoom Service Worker — Serves P2P WebRTC byte-range chunks straight from RAM */
-const MAX_RANGE_BYTES = 524288; // 512 KB per HTTP 206 response
+/* CineRoom Service Worker v3.0.0 — Serves P2P WebRTC & Relay byte-range chunks straight from RAM */
+const DEFAULT_MAX_RANGE_BYTES = 524288; // 512 KB default
+const MIN_RANGE_BYTES = 65536;          // 64 KB floor
+const MAX_RANGE_BYTES = 2097152;        // 2 MB ceiling
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -19,9 +21,25 @@ self.addEventListener("fetch", (event) => {
       const streamId = decodeURIComponent(rest.split("/")[0] || "");
       const size = parseInt(url.searchParams.get("size") || "0", 10);
       const mime = url.searchParams.get("mime") || "video/mp4";
+      const reqChunk = parseInt(url.searchParams.get("chunk") || String(DEFAULT_MAX_RANGE_BYTES), 10);
+      const maxBytes = Number.isFinite(reqChunk)
+        ? Math.min(MAX_RANGE_BYTES, Math.max(MIN_RANGE_BYTES, reqChunk))
+        : DEFAULT_MAX_RANGE_BYTES;
 
       if (!streamId || !Number.isFinite(size) || size <= 0) {
         return new Response("Invalid CineRoom stream parameters", { status: 400 });
+      }
+
+      if (event.request.method === "HEAD") {
+        return new Response(null, {
+          status: 200,
+          headers: {
+            "Content-Type": mime,
+            "Content-Length": String(size),
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store",
+          },
+        });
       }
 
       const rangeHeader = event.request.headers.get("range") || "";
@@ -40,7 +58,7 @@ self.addEventListener("fetch", (event) => {
         });
       }
 
-      const end = Math.min(size - 1, reqEnd, start + MAX_RANGE_BYTES - 1);
+      const end = Math.min(size - 1, reqEnd, start + maxBytes - 1);
 
       let client = event.clientId ? await self.clients.get(event.clientId) : null;
       if (!client) {
@@ -53,7 +71,7 @@ self.addEventListener("fetch", (event) => {
 
       const buf = await new Promise((resolve, reject) => {
         const mc = new MessageChannel();
-        const timer = setTimeout(() => reject(new Error("Stream chunk timeout")), 25000);
+        const timer = setTimeout(() => reject(new Error("Stream chunk timeout")), 30000);
         mc.port1.onmessage = (ev) => {
           clearTimeout(timer);
           if (ev.data && ev.data.error) reject(new Error(ev.data.error));
