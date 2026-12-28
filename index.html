@@ -641,7 +641,7 @@
         <button id="btnToggleReacts" class="btn btn-sm">Reactions: On</button>
       </div>
 
-      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v3.0.0</div>
+      <div id="siteVersion" style="text-align:center; font-size:11px; color:var(--muted); opacity:0.75; padding:2px 0;">CineRoom v3.1.0</div>
     </section>
 
     <aside class="sidebar">
@@ -670,9 +670,9 @@
           <div class="field">
             <label>Relay Server</label>
             <select id="selBroker" class="input">
-              <option value="auto">Auto (EMQX → HiveMQ → Mosquitto)</option>
-              <option value="emqx">EMQX (wss://broker.emqx.io)</option>
+              <option value="auto">Auto (HiveMQ → EMQX → Mosquitto)</option>
               <option value="hivemq">HiveMQ (wss://broker.hivemq.com)</option>
+              <option value="emqx">EMQX (wss://broker.emqx.io)</option>
               <option value="mosquitto">Mosquitto (wss://test.mosquitto.org)</option>
             </select>
           </div>
@@ -759,9 +759,9 @@
 <script>
 (() => {
   "use strict";
-  const SITE_VERSION = "v3.0.0";
+  const SITE_VERSION = "v3.1.0";
   const verEl = document.getElementById("siteVersion");
-  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • Instant Browser P2P + Universal Stream + Encrypted Sync`;
+  if (verEl) verEl.textContent = `CineRoom ${SITE_VERSION} • HiveMQ Fast Sync + Lean P2P + Black-Screen Guard`;
 
   const encUtf8 = (s) => new TextEncoder().encode(s);
   const decUtf8 = (b) => new TextDecoder().decode(b);
@@ -1034,17 +1034,9 @@
   const RTC_CFG = {
     iceServers: [
       { urls: "stun:stun.cloudflare.com:3478" },
-      { urls: "stun:global.stun.twilio.com:3478" },
-      { urls: "stun:stun2.l.google.com:19302" },
-      { urls: "stun:stun1.l.google.com:19302" },
       { urls: "stun:stun.l.google.com:19302" },
-      { urls: "stun:stun.nextcloud.com:443" },
-      { urls: "turn:standard.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
       { urls: "turn:standard.relay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:a.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:a.relay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
       { urls: "turn:global.relay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:global.relay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
     ],
   };
   const CHUNK_FRAME_SIZE = 16384; // 16 KB DataChannel slices
@@ -1601,7 +1593,7 @@
             data: toBase64(part),
           });
           state.hostBytesWindow.push({ t: performance.now(), bytes: part.byteLength });
-          await new Promise((r) => setTimeout(r, 22));
+          await new Promise((r) => setTimeout(r, 50));
         }
       }
     } catch {}
@@ -1690,6 +1682,7 @@
       if (ev.candidate) {
         sendEvent("rtc_ice", {
           target: viewerId,
+          fromRole: "host",
           candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
         });
       }
@@ -1736,6 +1729,16 @@
   async function handleHostCompatOffer(msg) {
     if (!state.localFile && !state.movieUrl) return;
     const viewerId = msg.sender;
+    if (video.readyState >= 1 && video.videoWidth === 0) {
+      sendEvent("compat_error", {
+        target: viewerId,
+        reason: "host_black_screen",
+        filename: state.movieName || "",
+      });
+      addChat("sys", "", `⚠️ Cannot send Universal Stream: your browser shows a black screen for "${state.movieName}" (10-bit x265/HEVC). Use CineRoom-Host.exe to convert it live for both browsers.`);
+      showToast("⚠️ Your browser can't decode x265 — use CineRoom-Host.exe!");
+      return;
+    }
     const old = state.hostCompatViewers.get(viewerId);
     if (old) { try { old.pc && old.pc.close(); } catch {} }
 
@@ -1847,6 +1850,9 @@
     const part = fromBase64(msg.data);
     const offset = Number(msg.offset || 0);
     const totalLen = Number(msg.total || pending.total);
+    if (!pending.gotOffsets) pending.gotOffsets = new Set();
+    if (pending.gotOffsets.has(offset)) return;
+    pending.gotOffsets.add(offset);
     if (offset + part.byteLength <= pending.buf.byteLength) {
       pending.buf.set(part, offset);
       pending.received += part.byteLength;
@@ -1943,26 +1949,32 @@
       return pos === out.byteLength ? out : out.subarray(0, pos);
     };
 
-    inspectMkvWithSeekHead(readSliceFn, totalSize, 512 * 1024).then((meta) => {
-      if (!meta || !state.streamInfo || state.streamInfo.streamId !== info.streamId) {
-        refreshTrackSelectors();
-        return;
-      }
-      state.mkvMeta = meta;
-      state.mkvReadSlice = readSliceFn;
-      state.audioOptions = meta.audioTracks || [];
-      state.subOptions = (meta.subTracks || []).map((t) => ({
-        index: t.index, label: t.label, lang: t.lang, kind: t.kind,
-        text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
-      }));
-      refreshTrackSelectors();
-      if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
-        const a0 = state.audioOptions[0];
-        if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec)) {
-          applyLocalAudioIndex(0, false);
+    const runInspect = () => {
+      if (!state.streamInfo || state.streamInfo.streamId !== info.streamId) return;
+      const headLen = state.streamTransport === "wss_relay" ? 131072 : 512 * 1024;
+      inspectMkvWithSeekHead(readSliceFn, totalSize, headLen).then((meta) => {
+        if (!meta || !state.streamInfo || state.streamInfo.streamId !== info.streamId) {
+          refreshTrackSelectors();
+          return;
         }
-      }
-    }).catch(() => refreshTrackSelectors());
+        state.mkvMeta = meta;
+        state.mkvReadSlice = readSliceFn;
+        state.audioOptions = meta.audioTracks || [];
+        state.subOptions = (meta.subTracks || []).map((t) => ({
+          index: t.index, label: t.label, lang: t.lang, kind: t.kind,
+          text: "", pgsCues: null, trackNum: t.trackNum, codec: t.codec,
+        }));
+        refreshTrackSelectors();
+        if (state.audioOptions.length > 0 && !(video.audioTracks && video.audioTracks.length > 0)) {
+          const a0 = state.audioOptions[0];
+          if (isWasmAc3Codec(a0.codec) && isBrowserUnsupportedAudio(a0.codec)) {
+            applyLocalAudioIndex(0, false);
+          }
+        }
+      }).catch(() => refreshTrackSelectors());
+    };
+    if (state.streamTransport === "wss_relay") setTimeout(runInspect, 1500);
+    else runInspect();
   }
 
   async function startCompatBrowserStream(hostPeer) {
@@ -2043,7 +2055,7 @@
     state.sourceType = "p2p_stream";
     state.movieName = info.name;
 
-    const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}&chunk=262144`;
+    const streamUrl = `./__cineroom_stream__/${encodeURIComponent(info.streamId)}/${encodeURIComponent(info.name)}?size=${info.size}&mime=${encodeURIComponent(info.mime || "video/mp4")}&chunk=131072`;
     state.movieUrl = streamUrl;
     video.srcObject = null;
     video.src = streamUrl;
@@ -2111,14 +2123,27 @@
     };
 
     clearTimeout(state.p2pConnectTimer);
-    state.p2pConnectTimer = setTimeout(() => {
-      if (dc.readyState !== "open") triggerFallback("Direct P2P took >14s");
-    }, 14000);
+    let grantedGrace = false;
+    const scheduleP2pTimeout = (ms) => {
+      state.p2pConnectTimer = setTimeout(() => {
+        if (dc.readyState === "open" || state.viewerPc !== pc || state.streamTransport !== "none") return;
+        if (!grantedGrace && pc.iceConnectionState === "checking") {
+          grantedGrace = true;
+          state.p2pConnectStatus = `📡 Still negotiating direct P2P with ${hostPeer.name}...`;
+          updateP2PBanner();
+          scheduleP2pTimeout(8000);
+          return;
+        }
+        triggerFallback(grantedGrace ? "Direct P2P took >30s" : "Direct P2P took >22s");
+      }, ms);
+    };
+    scheduleP2pTimeout(22000);
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
         sendEvent("rtc_ice", {
           target: hostPeer.id,
+          fromRole: "viewer",
           candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate,
         });
       }
@@ -2728,7 +2753,7 @@
 
     state.secrets = deriveRoomSecrets(code);
     const mode = $("selBroker").value;
-    const order = mode === "emqx" ? ["emqx"] : mode === "hivemq" ? ["hivemq"] : mode === "mosquitto" ? ["mosquitto"] : ["emqx", "hivemq", "mosquitto"];
+    const order = mode === "emqx" ? ["emqx"] : mode === "hivemq" ? ["hivemq"] : mode === "mosquitto" ? ["mosquitto"] : ["hivemq", "emqx", "mosquitto"];
     tryNextBroker(order, 0);
   }
 
@@ -3001,7 +3026,8 @@
       return;
     }
     if (type === "rtc_ice" && msg.target === clientId && msg.candidate) {
-      if (state.isHosting) {
+      const toHost = msg.fromRole === "viewer" || (!msg.fromRole && state.isHosting);
+      if (toHost) {
         const hv = state.hostViewers.get(msg.sender);
         if (hv && hv.pc && hv.pc.remoteDescription) {
           try { await hv.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch {}
@@ -3017,6 +3043,14 @@
           state.viewerPendingIce.push(msg.candidate);
         }
       }
+      return;
+    }
+    if (type === "compat_error" && msg.target === clientId) {
+      stopViewerStream(true);
+      warnBanner.innerHTML = `🖤 <b>${peer.name}'s browser cannot decode this 10-bit x265/HEVC file locally</b> (their own screen is black too). To watch inside this website with crisp video + audio, ask ${peer.name} to run <a href="https://github.com/nasiruddin-m-himel/CineRoom/releases/download/v2.0.0/CineRoom-Host.exe" target="_blank" rel="noopener" style="color:#7dd3fc; font-weight:700;">CineRoom-Host.exe</a> and paste the Cloudflare link in <b>🌐 Stream URL</b> (auto-converts live to H.264!).`;
+      warnBanner.classList.add("show");
+      addChat("sys", "", `⚠️ ${peer.name}'s browser shows a black screen on "${msg.filename || "this episode"}" (10-bit x265). Use CineRoom-Host.exe + 🌐 Stream URL to watch cleanly in the website.`);
+      showToast(`🖤 ${peer.name}'s browser can't decode x265 — use CineRoom-Host.exe!`);
       return;
     }
     if (type === "compat_offer" && msg.target === clientId) {
@@ -5147,7 +5181,7 @@
 
   function checkDurationMismatch() {
     const dur = mediaGetDuration();
-    if (!state.movieUrl || !dur) return;
+    if (!state.movieUrl || !dur || !Number.isFinite(dur) || state.sourceType === "live_compat") return;
     const myLen = Math.round(dur);
     for (const p of state.peers.values()) {
       if (p.length > 0 && Math.abs(myLen - p.length) > 5) {
